@@ -1,0 +1,1 @@
+{"description":"等我说停 · 双人实时指令游戏站点（复刻实现）","engines":{"node":">=18"},"main":"server.js","name":"dengwoshuoting","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
