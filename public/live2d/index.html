@@ -1,0 +1,2478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Live2D · POV — 她一个人</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #17100f; color: #f3e8da; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 14px 12px 28px; }
+  h1 { font-size: 20px; font-weight: 600; letter-spacing: 1px; margin: 4px 0 2px; }
+  .sub { color: #c9a98f; font-size: 13px; margin-bottom: 12px; }
+  .stage {
+    position: relative; width: 100%; aspect-ratio: 4 / 3;
+    background: linear-gradient(180deg, #f7ead9 0%, #f3ddc4 55%, #e8cfae 100%);
+    border-radius: 14px; overflow: hidden;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 2; }
+  .cowgirlFarLip {
+    position: absolute; z-index: 4; pointer-events: none; display: block;
+    /* 女上远侧唇瓣/入口后层：在杆身之后，近侧唇瓣在杆身之前 */
+  }
+  .dildo {
+    position: absolute; z-index: 5; pointer-events: none; display: block;
+    transform-origin: 50% 0;
+    /* 在 canvas 之上、穴口覆盖层之下：尖端插进穴口、藏在覆盖层后，
+       杆身从覆盖层的裂口穿入；位置/尺寸由 applyPose() 按 figToStage 换算，
+       插入行程 + 缩短 + 舞台微震同步 */
+  }
+  .openingCover {
+    position: absolute; z-index: 6; pointer-events: none; display: block;
+    /* 穴口覆盖层（矢量皮肤贴片）：在假阳具之上，遮住进入的部分；
+       杆身从下方裂口穿入、唇瓣压住杆身两侧 —— 这就是“插进去”的深度线索；
+       裂口随插入张开，贴片跟随臀部 */
+  }
+  .labia {
+    position: absolute; z-index: 7; pointer-events: none; display: block;
+    /* 穴口两侧唇瓣：皮肤前层，压在杆身两侧，随插入向外张开 */
+  }
+  .blush {
+    position: absolute; z-index: 6; width: 110px; height: 60px;
+    transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; opacity: 0;
+    background: radial-gradient(closest-side, rgba(255, 105, 120, .8), rgba(255, 105, 120, 0) 72%);
+  }
+  .pulse {
+    position: absolute; z-index: 8; width: 90px; height: 90px;
+    transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; opacity: 0;
+    border: 3px solid rgba(255, 255, 255, .85);
+    box-shadow: 0 0 12px rgba(255,255,255,.5) inset;
+  }
+  .fx { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 9; pointer-events: none; }
+  .hint {
+    position: absolute; left: 12px; bottom: 8px; z-index: 25; pointer-events: none;
+    font-size: 12px; color: rgba(255,255,255,.85); letter-spacing: 1px;
+    text-shadow: 0 1px 3px rgba(120,60,30,.55);
+  }
+  .rec {
+    position: absolute; top: 10px; right: 12px; z-index: 30;
+    color: #d33; font-size: 13px; font-weight: 700; letter-spacing: 1px;
+    text-shadow: 0 1px 2px rgba(255,255,255,.6);
+  }
+  .rec i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #d33; margin-right: 5px; animation: blink 1.2s infinite; }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+  .loader {
+    position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px;
+    background: rgba(247, 234, 217, .92); color: #6b4a38; font-size: 14px; text-align: center; padding: 16px;
+  }
+  .loader.done { display: none; }
+  .loader .bar { width: min(320px, 70%); height: 8px; border-radius: 5px; background: #e3cdb2; overflow: hidden; }
+  .loader .bar i { display: block; height: 100%; width: 0%; background: #c0392b; transition: width .15s linear; }
+  .loader button {
+    padding: 9px 20px; border-radius: 9px; border: 1px solid #a4765e; background: #fff7ec;
+    color: #6b4a38; font-size: 14px; cursor: pointer; min-height: 44px;
+  }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 14px 0 10px; }
+  .controls button {
+    padding: 11px 18px; border-radius: 10px; border: 1px solid #4a2c22;
+    background: #3a211a; color: #f3e8da; font-size: 15px; cursor: pointer; min-height: 44px;
+  }
+  .controls button.primary { background: #f3e8da; color: #241614; font-weight: 700; border-color: #f3e8da; }
+  .controls button.on { background: #c0392b; border-color: #c0392b; }
+  .slider { display: flex; align-items: center; gap: 8px; flex: 1 1 180px; min-width: 170px; }
+  .slider label { font-size: 13px; color: #c9a98f; white-space: nowrap; }
+  .slider input { flex: 1; min-width: 0; accent-color: #f3e8da; }
+  @media (max-width: 480px) { .controls button { padding: 11px 12px; } .slider { min-width: 140px; } }
+  .slider b { font-size: 13px; min-width: 52px; text-align: right; }
+  .status { font-size: 14px; color: #f3e8da; margin: 6px 0; min-height: 20px; }
+  .arousal { height: 10px; border-radius: 6px; background: #2c1a16; overflow: hidden; }
+  .arousal i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #e67e22, #c0392b); transition: width .2s linear; }
+  .note { margin-top: 12px; font-size: 12px; color: #9a7a68; line-height: 1.6; }
+
+  /* ===== embed 模式（集成进等我说停舞台时 ?embed=1）：只留舞台 + 右侧姿势栏 ===== */
+  body.embed .wrap { max-width: none; padding: 0; }
+  body.embed h1, body.embed .sub, body.embed .note, body.embed .status,
+  body.embed .arousal, body.embed .rec { display: none; }
+  body.embed .stage { aspect-ratio: auto; height: 100dvh; border-radius: 0; }
+  body.embed .controls {
+    position: fixed; right: 6px; top: 50%; transform: translateY(-50%);
+    z-index: 50; flex-direction: column; flex-wrap: nowrap; margin: 0; gap: 6px;
+    max-height: 96dvh; overflow-y: auto; scrollbar-width: none;
+  }
+  body.embed .controls::-webkit-scrollbar { display: none; }
+  body.embed .controls button {
+    min-height: 44px; min-width: 56px; padding: 8px 6px; font-size: 13px;
+    background: rgba(58,33,26,.82); backdrop-filter: blur(4px);
+  }
+  body.embed .controls button.on { background: rgba(192,57,43,.92); }
+  body.embed #btnPlay, body.embed #btnSprint, body.embed #btnFx,
+  body.embed .slider { display: none; }
+  body.embed .hint { bottom: 42px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Live2D · POV — 她一个人</h1>
+  <div class="sub">WebGL2 单层网格骨架 + 线性蒙皮 + 局部 FFD · 五姿势（仰卧近景 / 仰卧全身 / 女上 / 女上二 / 女上三） · 正面 · 成人版 · 假阳具真插入（尖端进体内、随插入缩短、穴口张开） · 不切割 · 男方不露面，你就是视角</div>
+
+  <div class="stage" id="stage">
+    <canvas id="gl"></canvas>
+    <!-- 假阳具：内联 SVG 矢量（扁平动漫赛璐璐风），在 canvas 之上、穴口覆盖层之下；
+         尖端插进体内 40px（藏在覆盖层后），杆身随插入大幅缩短（scaleY 1→0.44/0.30），
+         底座随之上抬；插入锚点固定在穴口中心 (503, 720+hipsTy)，跟随臀部 scale/平移；
+         v8：默认已插入，静止尖端 y=690（穴口中心上方约 30px）；自动演示 e 振幅 [0.35, 1]，全程不拔出 -->
+    <!-- 女上远侧层：骨盆倾斜、穴口朝下；远侧/上侧唇瓣与入口椭圆在杆身之后，
+         近侧/下侧唇瓣在下方 labia 层、压住杆身正面，形成空间包裹而非平面贴片 -->
+    <svg id="cowgirlFarLip" class="cowgirlFarLip" viewBox="0 0 220 110" aria-hidden="true" style="display:none">
+      <defs>
+        <radialGradient id="cowgirlFarMoundGrad" cx="0.5" cy="0.34" r="0.78">
+          <stop offset="0" stop-color="#E2AC87"/><stop offset="0.58" stop-color="#D69A78"/>
+          <stop offset="1" stop-color="#C98A68"/>
+        </radialGradient>
+        <radialGradient id="cowgirlEntryGrad" cx="0.5" cy="0.42" r="0.72">
+          <stop offset="0" stop-color="#8E3447"/><stop offset="0.58" stop-color="#6E2736"/>
+          <stop offset="1" stop-color="#4E1B29"/>
+        </radialGradient>
+        <radialGradient id="cowgirlFarLipGrad" cx="0.5" cy="0.38" r="0.78">
+          <stop offset="0" stop-color="#F2B9A4"/><stop offset="0.62" stop-color="#E29284"/>
+          <stop offset="1" stop-color="#C96F70"/>
+        </radialGradient>
+        <filter id="cowgirlFarSoft" x="-25%" y="-20%" width="150%" height="140%">
+          <feGaussianBlur stdDeviation="1.6"/>
+        </filter>
+      </defs>
+      <!-- far/upper labial mound: the back rim of the downward-facing
+           opening, behind the shaft -->
+      <!-- entry ellipse seen from below-front; shaft passes through centre -->
+      <ellipse cx="110" cy="62" rx="38" ry="18" fill="url(#cowgirlEntryGrad)" opacity="0.96"/>
+      <ellipse cx="110" cy="60" rx="34" ry="16" fill="#7E2C3C" opacity="0.72"/>
+      <!-- far inner folds, behind shaft, converging into the canal -->
+      <path d="M110,31 C95,33 81,42 73,55 C67,66 70,79 80,86 C90,92 101,87 106,77 L110,68 L110,31 Z"
+        fill="#E3A08E" stroke="#B85F6B" stroke-width="0.9" stroke-opacity="0.22" opacity="0.92"/>
+      <path d="M110,31 C125,33 139,42 147,55 C153,66 150,79 140,86 C130,92 119,87 114,77 L110,68 L110,31 Z"
+        fill="#E3A08E" stroke="#B85F6B" stroke-width="0.9" stroke-opacity="0.22" opacity="0.92"/>
+      <!-- front-to-back cleft + clitoral hood toward her belly side -->
+      <path d="M110,23 C109,37 109,52 110,66" fill="none" stroke="#8A3B46" stroke-width="2.4" stroke-linecap="round" opacity="0.3" filter="url(#cowgirlFarSoft)"/>
+      <ellipse cx="110" cy="25" rx="6" ry="4.5" fill="#E8A0A4" opacity="0.3" filter="url(#cowgirlFarSoft)"/>
+      <path d="M57,48 C49,61 50,76 59,88" fill="none" stroke="#FFF0E2" stroke-width="3" stroke-linecap="round" opacity="0.3" filter="url(#cowgirlFarSoft)"/>
+      <path d="M163,48 C171,61 170,76 161,88" fill="none" stroke="#FFF0E2" stroke-width="3" stroke-linecap="round" opacity="0.3" filter="url(#cowgirlFarSoft)"/>
+    </svg>
+    <svg id="dildo" class="dildo" viewBox="0 0 60 334" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <!-- Beautified dildo: warm pink-brown skin, cylindrical multi-stop
+             shading (dark edges -> soft highlight -> warm shadow side),
+             pinker glossy glans, subtle veins + moisture gloss streak. -->
+        <linearGradient id="shaftGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#96543C"/><stop offset="0.1" stop-color="#BE7350"/>
+          <stop offset="0.26" stop-color="#E5A37A"/><stop offset="0.42" stop-color="#F8D2AC"/>
+          <stop offset="0.55" stop-color="#F3BE92"/><stop offset="0.72" stop-color="#E39A70"/>
+          <stop offset="0.88" stop-color="#C27652"/><stop offset="1" stop-color="#8C4C34"/>
+        </linearGradient>
+        <radialGradient id="glansGrad" cx="0.36" cy="0.26" r="0.92">
+          <stop offset="0" stop-color="#FBD9BE"/><stop offset="0.34" stop-color="#F4B48E"/>
+          <stop offset="0.62" stop-color="#E8926F"/><stop offset="0.86" stop-color="#D17355"/>
+          <stop offset="1" stop-color="#B45A40"/>
+        </radialGradient>
+        <linearGradient id="baseGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#8C4C34"/><stop offset="0.22" stop-color="#C47E57"/>
+          <stop offset="0.45" stop-color="#EFB98E"/><stop offset="0.68" stop-color="#D9966C"/>
+          <stop offset="1" stop-color="#7E4230"/>
+        </linearGradient>
+        <linearGradient id="supineBaseGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#B57A58"/><stop offset="0.24" stop-color="#D9A37C"/>
+          <stop offset="0.48" stop-color="#F0C49C"/><stop offset="0.72" stop-color="#DCA67E"/>
+          <stop offset="1" stop-color="#A96A4C"/>
+        </linearGradient>
+        <filter id="dildoSoft" x="-30%" y="-10%" width="160%" height="120%">
+          <feGaussianBlur stdDeviation="1.6"/>
+        </filter>
+        <filter id="dildoGloss" x="-60%" y="-5%" width="220%" height="110%">
+          <feGaussianBlur stdDeviation="0.9"/>
+        </filter>
+        <filter id="dildoVeinSoft" x="-40%" y="-5%" width="180%" height="110%">
+          <feGaussianBlur stdDeviation="0.55"/>
+        </filter>
+        <clipPath id="shaftClip"><path id="shaftClipPath"/></clipPath>
+        <!-- Body occlusion for 女上/仰卧全身: only the shaft below the
+             vaginal entry is drawn; the inserted part is inside her body.
+             The labia (front layer) then wrap the visible shaft sides.
+             Rect y is set per frame in applyPose; y=0 for 仰卧近景. -->
+        <mask id="dildoEntryMask" maskUnits="userSpaceOnUse" x="0" y="0" width="60" height="1000">
+          <rect id="dildoMaskRect" x="0" y="0" width="60" height="1000" fill="#fff"/>
+          <path id="dildoMaskPath" d="" fill="#fff" style="display:none"/>
+        </mask>
+      </defs>
+      <g id="dildoArt" mask="url(#dildoEntryMask)">
+      <!-- shaft: gentle taper (narrow neck under glans, soft mid swell,
+           easing toward the base), soft skin-tone outline -->
+      <path id="shaftPath" fill="url(#shaftGrad)" stroke="#A96A4C" stroke-width="1.1" stroke-opacity="0.5"/>
+      <g clip-path="url(#shaftClip)">
+        <!-- warm blush variation along the shaft -->
+        <ellipse id="shaftBlush1" cx="31" rx="17" ry="46" fill="#E58A6B" opacity="0.16" filter="url(#dildoSoft)"/>
+        <ellipse id="shaftBlush2" cx="29" rx="15" ry="38" fill="#D97A5E" opacity="0.12" filter="url(#dildoSoft)"/>
+        <!-- cylindrical shading: edge shadows + broad soft highlight -->
+        <path id="shaftShadow" fill="#8C4C34" opacity="0.34" filter="url(#dildoSoft)"/>
+        <path id="shaftEdgeL" fill="#7E4230" opacity="0.3" filter="url(#dildoSoft)"/>
+        <path id="shaftHi" fill="#FFF3E0" opacity="0.5" filter="url(#dildoSoft)"/>
+        <!-- subtle branching veins under the skin -->
+        <path id="veinPath" fill="none" stroke="#A85F4E" stroke-width="1.9" stroke-linecap="round" opacity="0.27" filter="url(#dildoVeinSoft)"/>
+        <path id="veinPath2" fill="none" stroke="#B4705A" stroke-width="1.5" stroke-linecap="round" opacity="0.3" filter="url(#dildoVeinSoft)"/>
+        <path id="veinPath3" fill="none" stroke="#B4705A" stroke-width="1.4" stroke-linecap="round" opacity="0.26" filter="url(#dildoVeinSoft)"/>
+        <!-- moisture gloss: narrow bright streak + small specular dashes -->
+        <path id="glossStreak" fill="#FFF9EF" opacity="0.62" filter="url(#dildoGloss)"/>
+        <path id="glossDash1" fill="none" stroke="#FFFDF6" stroke-width="2.4" stroke-linecap="round" opacity="0.65" filter="url(#dildoGloss)"/>
+        <path id="glossDash2" fill="none" stroke="#FFF6E8" stroke-width="1.8" stroke-linecap="round" opacity="0.6" filter="url(#dildoGloss)"/>
+        <!-- cowgirl-only elliptical contour arcs: cross-section cues for a
+             cylinder angled in depth (spatially perpendicular to opening) -->
+        <g id="spatialArcs" style="display:none" fill="none" stroke-linecap="round" opacity="0.55" filter="url(#dildoGloss)">
+          <path d="M33,150 Q54,163 77,150" stroke="#8C4C34" stroke-width="2" opacity="0.16"/>
+          <path d="M35,146 Q54,158 75,146" stroke="#FFF3E0" stroke-width="1.6" opacity="0.2"/>
+          <path d="M27,228 Q48,242 71,228" stroke="#8C4C34" stroke-width="2" opacity="0.15"/>
+          <path d="M29,224 Q48,237 69,224" stroke="#FFF3E0" stroke-width="1.6" opacity="0.18"/>
+          <path d="M19,302 Q40,316 64,302" stroke="#8C4C34" stroke-width="2" opacity="0.14"/>
+          <path d="M21,298 Q40,311 62,298" stroke="#FFF3E0" stroke-width="1.6" opacity="0.16"/>
+        </g>
+        <!-- soft shadow where the shaft meets the base -->
+        <path id="baseShadow" fill="#7E4230" opacity="0.3" filter="url(#dildoSoft)"/>
+      </g>
+      <!-- clean rounded flared base with rim highlight -->
+      <path id="basePath" fill="url(#baseGrad)" stroke="#A96A4C" stroke-width="1.1" stroke-opacity="0.5"/>
+      <path id="baseHi" fill="none" stroke="#FBE3C6" stroke-width="2.2" stroke-linecap="round" opacity="0.65" filter="url(#dildoGloss)"/>
+      <path id="baseRim" fill="none" stroke="#7E4230" stroke-width="1.6" stroke-linecap="round" opacity="0.4" filter="url(#dildoGloss)"/>
+      <g id="glansArt">
+      <!-- glans: rounded dome, corona flare, pinker + glossier than shaft -->
+      <path id="glansPath" d="M7,54 C5,30 13,6 26,2.8 C28.6,2.2 31.4,2.2 34,2.8 C47,6 55,30 53,54 C52.6,61 49,65.5 43,66.5 C38,67.3 22,67.3 17,66.5 C11,65.5 7.4,61 7,54 Z"
+        fill="url(#glansGrad)" stroke="#B4705A" stroke-width="1.1" stroke-opacity="0.55"/>
+      <!-- corona ridge: shadow groove + highlight lip below it -->
+      <path d="M8.5,55 Q30,64.5 51.5,55" fill="none" stroke="#9E5138" stroke-width="2.6" stroke-linecap="round" opacity="0.5" filter="url(#dildoGloss)"/>
+      <path d="M11,60.5 Q30,68.5 49,60.5" fill="none" stroke="#FBD9BE" stroke-width="1.8" stroke-linecap="round" opacity="0.6" filter="url(#dildoGloss)"/>
+      <!-- neck shadow under the corona -->
+      <path d="M13,66 Q30,72 47,66 L47,74 Q30,79 13,74 Z" fill="#9E5138" opacity="0.28" filter="url(#dildoSoft)"/>
+      <ellipse cx="21" cy="17" rx="5" ry="11" fill="#FFF6E8" opacity="0.75" filter="url(#dildoSoft)" transform="rotate(-15 21 17)"/>
+      <ellipse cx="39" cy="30" rx="3" ry="7" fill="#FBE3C6" opacity="0.4" filter="url(#dildoSoft)" transform="rotate(12 39 30)"/>
+      <path d="M30,5.5 q1.8,4.5 0,9" fill="none" stroke="#B45A40" stroke-width="1.7" stroke-linecap="round" opacity="0.55"/>
+      </g>
+      </g>
+    </svg>
+    <!-- 穴口覆盖层：皮肤贴片（矢量外阴），在假阳具之上；中央裂口让杆身穿入，
+         上方实心部分遮住尖端（尖端插进体内、藏在贴片后），裂口随插入张开 -->
+    <svg id="openingCover" class="openingCover" viewBox="0 0 100 120" aria-hidden="true" style="display:none">
+      <defs>
+        <filter id="coverSoft" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="2"/>
+        </filter>
+      </defs>
+      <path id="coverPath" fill="#F5D8C1" fill-rule="evenodd" filter="url(#coverSoft)"
+        d="M50,5 C80,5 94,30 94,60 C94,90 80,115 50,115 C20,115 6,90 6,60 C6,30 20,5 50,5 Z M32,55 L68,55 L68,120 L32,120 Z"/>
+    </svg>
+    <!-- 穴口两侧唇瓣：皮肤前层，压在杆身两侧，随插入向外张开 -->
+    <svg id="labia" class="labia" viewBox="0 0 120 60" aria-hidden="true">
+      <defs>
+        <linearGradient id="moundGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop id="moundStop0" offset="0" stop-color="#F5D8C2"/>
+          <stop id="moundStop1" offset="0.45" stop-color="#EFD0B6"/>
+          <stop id="moundStop2" offset="0.75" stop-color="#E2B797"/>
+          <stop id="moundStop3" offset="1" stop-color="#D8A98C"/>
+        </linearGradient>
+        <radialGradient id="moundMaskGrad" cx="0.5" cy="0.42" r="0.78">
+          <stop offset="0" stop-color="#fff" stop-opacity="1"/>
+          <stop offset="0.55" stop-color="#fff" stop-opacity="0.98"/>
+          <stop offset="0.8" stop-color="#fff" stop-opacity="0.25"/>
+          <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+        </radialGradient>
+        <mask id="moundMask" maskUnits="objectBoundingBox" x="0" y="0" width="1" height="1">
+          <rect x="0" y="0" width="1" height="1" fill="url(#moundMaskGrad)"/>
+        </mask>
+        <linearGradient id="innerGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#D97B84"/><stop offset="0.55" stop-color="#A63D4E"/>
+          <stop offset="1" stop-color="#7E2C3C"/>
+        </linearGradient>
+        <radialGradient id="lipGrad" cx="0.5" cy="0.4" r="0.75">
+          <stop offset="0" stop-color="#F6C0AA"/><stop offset="0.6" stop-color="#E79A86"/>
+          <stop offset="1" stop-color="#CE7A6E"/>
+        </radialGradient>
+        <filter id="labiaSoft" x="-25%" y="-15%" width="150%" height="130%">
+          <feGaussianBlur stdDeviation="1.7"/>
+        </filter>
+        <filter id="labiaSoft2" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="3.2"/>
+        </filter>
+        <filter id="moundSoft" x="-30%" y="-20%" width="160%" height="140%">
+          <feGaussianBlur stdDeviation="2.6"/>
+        </filter>
+      </defs>
+      <g id="labiaPretty" style="display:none">
+        <!-- Into-the-labia construction (viewBox 160x200, displayed 136x190,
+             dy=-50): SVG y=150 is the vaginal entry/cleft. Above y=150 the
+             left and right lips meet at x=80, covering the inserted tip.
+             Below y=150 their inner edges diverge to x~64/x~96 and lie in
+             FRONT of the shaft (shaft edges are x~55/x~105), so the lips
+             occlude both shaft sides and the shaft visibly passes between
+             them into the cleft. There is no closed pink capsule and no
+             central shape pasted over the exposed shaft. -->
+        <g id="majoraL">
+          <path id="majoraPathL" d="M80,86 C64,87 46,98 38,118 C31,136 34,160 43,177 C48,187 53,192 59,192 C64,193 66,188 64,180 C62,168 60,158 62,151 C65,144 74,148 80,150 L80,86 Z"
+            fill="#F0C6AA" opacity="0.97"/>
+          <path d="M40,104 C34,128 37,152 46,170" fill="none" stroke="#B97A68" stroke-width="3" stroke-linecap="round" opacity="0" filter="url(#labiaSoft)"/>
+        </g>
+        <g id="majoraR">
+          <path id="majoraPathR" d="M80,86 C96,87 114,98 122,118 C129,136 126,160 117,177 C112,187 107,192 101,192 C96,193 94,188 96,180 C98,168 100,158 98,151 C95,144 86,148 80,150 L80,86 Z"
+            fill="#F0C6AA" opacity="0.97"/>
+          <path d="M120,104 C126,128 123,152 114,170" fill="none" stroke="#B97A68" stroke-width="3" stroke-linecap="round" opacity="0" filter="url(#labiaSoft)"/>
+        </g>
+
+        <path d="M58,150 Q80,138 102,150 Q100,168 88,178 Q80,183 72,178 Q60,168 58,150 Z" fill="#6E2736" opacity="0" filter="url(#labiaSoft)"/>
+        <g id="minoraL">
+          <path d="M80,100 C67,102 52,112 44,132 C38,152 42,172 52,185 C56,190 60,193 64,192 C68,191 69,186 67,178 C65,167 64,158 66,152 C69,145 75,147 80,150 L80,100 Z"
+            fill="url(#lipGrad)" stroke="#B85F6B" stroke-width="1" stroke-opacity="0.28" opacity="0.98"/>
+          <path d="M49,118 C44,140 47,160 54,176" fill="none" stroke="#FFF0E2" stroke-width="3" stroke-linecap="round" opacity="0.34" filter="url(#labiaSoft)"/>
+          <!-- contact shadow on the shaft edge, under the gripping lip -->
+          <path d="M66,152 C64,164 65,178 68,190 L73,190 C70,176 70,163 73,154 C71,150 68,149 66,152 Z"
+            fill="#6E2736" opacity="0.27" filter="url(#labiaSoft)"/>
+          <path d="M58,148 C64,134 78,132 92,142 C90,158 82,176 72,188 C64,176 58,162 58,148 Z"
+            fill="#E79A9B" stroke="#B85F6B" stroke-width="0.8" stroke-opacity="0.3" opacity="0.98"/>
+        </g>
+        <g id="minoraR">
+          <path d="M80,100 C93,102 108,112 116,132 C122,152 118,172 108,185 C104,190 100,193 96,192 C92,191 91,186 93,178 C95,167 96,158 94,152 C91,145 85,147 80,150 L80,100 Z"
+            fill="url(#lipGrad)" stroke="#B85F6B" stroke-width="1" stroke-opacity="0.28" opacity="0.98"/>
+          <path d="M111,118 C116,140 113,160 106,176" fill="none" stroke="#FFF0E2" stroke-width="3" stroke-linecap="round" opacity="0.34" filter="url(#labiaSoft)"/>
+          <path d="M94,152 C96,164 95,178 92,190 L87,190 C90,176 90,163 87,154 C89,150 92,149 94,152 Z"
+            fill="#6E2736" opacity="0.27" filter="url(#labiaSoft)"/>
+          <path d="M102,148 C96,134 82,132 68,142 C70,158 78,176 88,188 C96,176 102,162 102,148 Z"
+            fill="#E79A9B" stroke="#B85F6B" stroke-width="0.8" stroke-opacity="0.3" opacity="0.98"/>
+        </g>
+
+        <!-- closed upper cleft + soft dark entry where the lips part -->
+        <path d="M80,104 C79,120 79,136 80,150" fill="none" stroke="#8A3B46" stroke-width="2.6" stroke-linecap="round" opacity="0.42" filter="url(#labiaSoft)"/>
+        <ellipse cx="80" cy="110" rx="7" ry="10" fill="#E8A0A4" opacity="0.32" filter="url(#labiaSoft)"/>
+      </g>
+
+      <g id="labiaCowgirl" style="display:none">
+        <!-- Cowgirl NEAR layer (viewBox 220x110, displayed about 144x76):
+             side lips and the near/front lower rim are IN FRONT of the
+             shaft. The far/upper rim and entry ellipse live in
+             #cowgirlFarLip behind the shaft. Together they wrap the shaft
+             in depth: far lip behind, shaft through the entry ellipse,
+             near lip overlapping the shaft front. Entry centre (110,68). -->
+        <g id="cowgirlLipL">
+          <!-- left crescent lip wrapping the shaft's left edge -->
+          <path d="M104,36 C76,34 50,45 40,63 C33,79 41,96 59,103 C77,109 93,101 101,87 C93,77 89,64 91,52 C93,44 97,39 104,36 Z"
+            fill="#E0A982" opacity="0.95"/>
+          <path d="M103,42 C80,42 58,52 49,66 C43,79 49,93 63,99 C77,104 90,97 97,85 C90,76 87,64 89,54 C91,48 96,44 103,42 Z"
+            fill="url(#lipGrad)" stroke="#B85F6B" stroke-width="1" stroke-opacity="0.24" opacity="0.84"/>
+          <path d="M102,50 C86,52 71,60 64,71 C59,81 63,92 73,97 C83,101 93,95 98,85 C92,76 90,65 92,56 C94,53 97,51 102,50 Z"
+            fill="#D98C8D" stroke="#B85F6B" stroke-width="0.8" stroke-opacity="0.22" opacity="0.78"/>
+          <path d="M91,68 C88,77 89,86 94,93 L100,93 C97,84 97,76 100,69 C98,66 94,65 91,68 Z"
+            fill="#6E2736" opacity="0.3" filter="url(#labiaSoft)"/>
+          <path d="M54,54 C46,67 48,83 58,93" fill="none" stroke="#FFF0E2" stroke-width="3" stroke-linecap="round" opacity="0.3" filter="url(#labiaSoft)"/>
+        </g>
+        <g id="cowgirlLipR">
+          <!-- right crescent lip wrapping the shaft's right edge -->
+          <path d="M116,36 C144,34 170,45 180,63 C187,79 179,96 161,103 C143,109 127,101 119,87 C127,77 131,64 129,52 C127,44 123,39 116,36 Z"
+            fill="#E0A982" opacity="0.95"/>
+          <path d="M117,42 C140,42 162,52 171,66 C177,79 171,93 157,99 C143,104 130,97 123,85 C130,76 133,64 131,54 C129,48 124,44 117,42 Z"
+            fill="url(#lipGrad)" stroke="#B85F6B" stroke-width="1" stroke-opacity="0.24" opacity="0.84"/>
+          <path d="M118,50 C134,52 149,60 156,71 C161,81 157,92 147,97 C137,101 127,95 122,85 C128,76 130,65 128,56 C126,53 123,51 118,50 Z"
+            fill="#D98C8D" stroke="#B85F6B" stroke-width="0.8" stroke-opacity="0.22" opacity="0.78"/>
+          <path d="M129,68 C132,77 131,86 126,93 L120,93 C123,84 123,76 120,69 C122,66 126,65 129,68 Z"
+            fill="#6E2736" opacity="0.3" filter="url(#labiaSoft)"/>
+          <path d="M166,54 C174,67 172,83 162,93" fill="none" stroke="#FFF0E2" stroke-width="3" stroke-linecap="round" opacity="0.3" filter="url(#labiaSoft)"/>
+        </g>
+        <!-- near/front lower rim: overlaps the FRONT of the shaft where it
+             emerges from the downward-facing opening. Its upper edge is the
+             front arc of the entry ellipse, bulging toward the viewer. -->
+        <path d="M74,70 C86,82 98,87 110,87 C122,87 134,82 146,70 C144,86 132,98 110,99 C88,98 76,86 74,70 Z"
+          fill="#E3A58F" stroke="#B85F6B" stroke-width="0.9" stroke-opacity="0.24" opacity="0.98"/>
+        <path d="M84,76 C93,84 102,87 110,87 C118,87 127,84 136,76 C133,89 123,97 110,97 C97,97 87,89 84,76 Z"
+          fill="#D98C8D" opacity="0.72"/>
+        <path d="M78,72 C90,83 100,87 110,87 C120,87 130,83 142,72" fill="none" stroke="#6E2736" stroke-width="2.4" stroke-linecap="round" opacity="0.34" filter="url(#labiaSoft)"/>
+        <path d="M90,91 C99,96 121,96 130,91" fill="none" stroke="#FFF0E2" stroke-width="2.4" stroke-linecap="round" opacity="0.34" filter="url(#labiaSoft)"/>
+      </g>
+      <g id="labiaSimple">
+        <ellipse id="lipL" cx="55" cy="30" rx="10" ry="22" fill="#E8A892" stroke="#B97A68" stroke-width="1.5"/>
+        <ellipse id="lipR" cx="65" cy="30" rx="10" ry="22" fill="#E8A892" stroke="#B97A68" stroke-width="1.5"/>
+        <path id="labiaSlit" d="" fill="none" stroke="#9C5F47" stroke-width="4" stroke-linecap="round" opacity="0.7" style="display:none"/>
+      </g>
+    </svg>
+    <canvas id="fx" class="fx" aria-hidden="true"></canvas>
+    <div class="blush" id="blush"></div>
+    <div class="pulse" id="pulse"></div>
+    <div class="hint" id="hint">按住舞台拖动 · 直接抽插</div>
+    <div class="rec"><i></i>REC</div>
+    <div class="loader" id="loader">
+      <div id="loadText">单层网格加载中… 0 / 3</div>
+      <div class="bar"><i id="loadBar"></i></div>
+      <button id="btnRetry" style="display:none">重新加载</button>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="btnPlay" class="primary">⏸ 暂停</button>
+    <button id="btnSprint">冲刺</button>
+    <button id="btnAuto">自动演示</button>
+    <button id="btnFx" class="on">特效开</button>
+    <button id="btnPoseSupine" class="on">仰卧近景</button>
+    <button id="btnPoseFull">仰卧全身</button>
+    <button id="btnPoseCowgirl">女上</button>
+    <button id="btnPoseCowgirl2">女上二</button>
+    <button id="btnPoseCowgirl3">女上三</button>
+    <div class="slider"><label>速度</label><input id="bpm" type="range" min="30" max="180" value="60"><b id="bpmVal">60 BPM</b></div>
+    <div class="slider"><label>深度</label><input id="depth" type="range" min="0.2" max="1" step="0.05" value="0.6"><b id="depthVal">0.60</b></div>
+  </div>
+
+  <div class="status" id="status">POV · 60 BPM · 深度 0.60</div>
+  <div class="arousal"><i id="arousalFill"></i></div>
+  <div class="note">五姿势（仰卧近景 / 仰卧全身 / 女上 / 女上二 / 女上三，切换器在上方）：女上二/女上三与女上同一单层网格做法与短桩几何（抠绿、去白床、保留观者胸口，假阳具固定、她下蹲骑乘，只露穴口下方短桩、底座在双手之间）；：女上是同一张单层网格做法（Perchance 图抠绿、去床、保留观者胸口给双手支撑），假阳具固定不动、她下蹲骑乘=深插、抬起=抽出（深度全靠她的身体沿杆身上下），脚掌与指尖用静态权重钉住，无穴口盖片；女上按标注图绘制：阳具大部分在她体内（体内段完全被身体遮住、不画在腹部上），只露出穴口下方一小截短桩（静止约 54px、杆身宽约 42px），圆润椭圆底座在双手之间、观者腹部上；她下蹲时短桩更短（最深约 10px），远侧唇瓣在杆身后、近侧唇瓣压住杆身正面，静止尖端在穴口内约 75px、下蹲最深约 119px。仰卧按标注图绘制：红色体内段伸到脐下、完全被身体遮住不画在腹部上，只露出穴口下方一小截杆身和胯部下方宽扁的底座椭圆（近景底座约 204px 宽、静止露出约 50px；全身按人物比例缩小、静止露出约 42px）；抽插时整根假阳具沿轴线大幅移动且抽/插不对称：深插底座贴近胯部、露出最短（近景约 15px、全身约 7px），抽出时穴外杆身大幅变长（近景约 165px、全身约 137px）、底座明显远离胯部，尖端仍在穴内不拔出；默认静止在偏深插一侧；近景静止尖端在穴口内约 220px、全身约 145px，入口在阴道裂口（全身在肛门点上方），唇瓣正面包裹杆身。v7 单层网格（不切割）：整张原图一张贴图、一张 32×32 致密网格，10 根骨骼线性蒙皮驱动（臀部/躯干上/下段/头/大腿/小腿/脚掌，同一条髋→膝→踝 FK 链），权重在关节处平滑过渡——膝盖弯曲是网格连续弯折，不再是两片铰接，所以构造上没有裂缝；脸部本来就是一整片、只绕颈轴转，v7 把脸的做法推广到全身。胸部是局部 FFD 凸包摆链（左右独立、带弹簧滞后），臀部压扁、呼吸、眼挤、嘴张、穴口张开都是局部 FFD 位移场。假阳具为矢量图层（渐变肤色杆身、圆润龟头带冠状沟、高光与底座），在人物之上、穴口覆盖层（皮肤贴片）在假阳具之上、杆身从裂口穿入——尖端锚定穴口、插进体内 40px（藏在覆盖层后），随插入大幅缩短（scaleY 1→0.44/0.30，底座上抬、露在外面的杆身明显变短），穴口两侧唇瓣前层压边张开；v8 默认已插入（静止尖端在穴口内约 30px），自动演示全程不拔出（e 振幅 0.35–1）；顶到最深触发舞台微震 + 接触点脉冲 + 臀部压扁回弹；呼吸、脸红、高兴奋全身细颤、高潮痉挛 + 腿抖、余韵放缓都在。按住舞台直接上下拖动抽插（松开暂停），速度/深度滑杆和按钮照常用。无男方模型，无床层，舞台渐变即床面。</div>
+</div>
+
+<script>
+'use strict';
+/* ================= v7 single-mesh rig: NO cut parts =================
+   One texture = the full keyed figure (assets/figure.png, 1024x1024 RGBA);
+   one dense 32x32 mesh over the whole 1024 canvas. The face was already
+   one part that rotates/deforms as a whole around its neck pivot, with the
+   eyes/mouth only scaling in place — so the face never split. v7 extends
+   that to the whole body: the mesh is skinned over 10 bones (the same
+   hip->knee->ankle FK chain as v6) with smooth weights, plus local FFD
+   displacement fields (breasts, hips squash, breathing, eyes, mouth,
+   opening) evaluated per vertex. Weights sum to 1 everywhere, so the mesh
+   bends continuously and can never open a gap. */
+var SINGLE = { cols: 32, rows: 32, canvas: 1024 };
+/* ================= TWO POSES (v8 supine close-up + supine full-body) =================
+   Every pose-specific value lives here. The supine entry reproduces v8
+   exactly (same pivots, segments, FFD anchors, dildo geometry, cover on
+   top). The fullbody entry uses the measured joints from
+   cowgirl-female-keyed.png (which is a SUPINE pose, not riding: she lies
+   on her back, head top, pelvis centre foreground, legs spread with knees
+   up framing the shot, feet at the bottom corners):
+   head (512,350), eyes (459,208)/(565,208), mouth (512,267), breasts
+   (375,490)/(615,490) tips (375,520)/(615,520), hips (512,870),
+   hip pivots L(335,790) R(690,790), knees L(160,210) R(845,205),
+   ankles L(70,960) R(955,960). VAGINA (measured 2026-12-14 from
+   figure-cowgirl-085.png pixels): slit strokes x 501-528, y 789-864,
+   centroid (514,820); ANUS is the isolated dark dot ~(515,865), ~45px
+   below the slit. v10's opening (513,815) was ALREADY at the slit (5px
+   off) yet the shaft still read as anal — because with the dildo BELOW
+   the canvas the shaft only emerges where the figure silhouette ends
+   (pelvis bottom edge y~925), ~105px below the slit, i.e. at the anus;
+   tip position alone cannot change that. vfix2: dildo ABOVE the canvas
+   (dildoZ 5), NO cover patch (user rule), LABIA on (anatomical lips hide
+   the tip at the slit); deepAbove 25 so the tip stays under the labia.
+   The shaft now disappears under the labia AT the slit, above the dot.
+   vfix3 (user: rest dildo too short/low, not inserted, depth not deep
+   enough): vfix2 tipInside was 26px at rest and 25px at e=1 — the tip
+   moved DOWN at deep (cleft moves down with hips), so NO deepening was
+   visible, and the small pink labia did not cover the glans. Now restY
+   794->766 (tip 54px inside at rest), deepAbove 25->60 (tip 60px inside
+   at deep), len 450->500; LABIA reshaped (pose-specific labiaCfg):
+   bigger skin-toned lips (rx 16, ry 38) gripping the shaft at the cleft,
+   element 120x76 centred at openY-22, entry ~29px above the anus dot.
+   vfix4 (user: BOTH rest and deep depth still not enough): restY
+   766->742 (tip 78px inside at rest), deepAbove 60->100 (tip 100px
+   inside at deep, rest->deep delta 22px, clearly visible); len 500->560
+   so the base still shows at deep. LABIA must cover the deeper tip, so
+   it grows taller (120x126, dy -48, lips ry 60, covering cleftY-111 to
+   cleftY+15) — the two lip ellipses are the only drawn shapes, so the
+   taller element just lengthens the lips, no rectangular patch.
+   Motion is supine-like (hips drive, same FK as v8).
+   Insertion for fullbody uses NO cover patch. FIGURE SCALED 0.85x (vfix):
+   texture figure-cowgirl-085.png (cowgirl scaled 0.85 about (512,512)) and
+   ALL fullbody pose coords below are the 0.85x-scaled values, so there is
+   room below the pelvis for the shaft at deep insertion; the dildo stays
+   full-size (len 450 for this pose) so deep insertion shows a clear shaft. */
+var POSES = {
+  supine: {
+    label: '仰卧近景', file: 'assets/figure.png',
+    pivots: [[512,240],[512,350],[512,620],[512,700],[415,610],[609,610],[115,150],[908,150],[75,925],[945,925]],
+    w: {
+      headEllipse: [512,168,380,170],
+      thighSeg: [[[415,610],[115,150]], [[609,610],[908,150]]],
+      shinSeg: [[[115,150],[75,925]], [[908,150],[945,925]]],
+      footPt: [[75,925],[945,925]],
+      trunkSeg: [[512,300],[512,700]],
+      bands: [480,560,480,540,580,640]
+    },
+    f: {
+      breast: [[430,300],[590,300]], breastSigma2: 10000, breastGate: [230,340],
+      breastTip: [[430,300],[590,300]], pendulumBase: [[430,265],[590,265]], pendLen: 56,
+      hipsBox: [106,414,924,922], hipsCentre: [512,700],
+      torsoBox: [256,221,764,609], torsoMidY: 509,
+      eye: [[466,140],[560,134]], mouth: [515,179], opening: [503,720]
+    },
+    blush: [512,180], pulse: [512,700],
+    /* Supine per the user's annotated drawing: the red internal shaft
+       reaches up her lower abdomen to just below the navel (tip fig y=500,
+       220px inside at rest) and is fully occluded; only a short segment
+       below the opening plus the wide flat base ellipse low at her crotch
+       (fig y=770..851, ~204 wide) are visible. Stroke (user: 抽和插不一样,
+       抽的时候在穴外部分太短了): e=1 deep is unchanged (base pressed close,
+       ~15px exposed, tip 255 inside); e=0 pull-out slides the whole rigid
+       dildo DOWN pullOut=115px so ~165px of shaft shows outside, base well
+       away from her crotch, tip still ~105px inside. Default rest e=0.7
+       (~58px exposed) sits on the inserted side. */
+    dildo: { restY: 500, openX: 503, openY: 720, deepAbove: 255, len: 351, w: 235, baseH: 81, supinePose: true, pullOut: 115 },
+    dildoZ: 5, cover: false, labia: true,
+    labiaCfg: { pretty: true, vb: '0 0 160 200', w: 190, h: 205, dy: -55, spreadBase: 0, spreadGrow: 8 },
+    hipsAmp: 0.35, torsoUpFollow: 0, torsoLowFollow: 0.6, headFollow: 0,
+    springT: { thigh: 6, shin: 12, foot: 6 }, fk: 'supine'
+  },
+  fullbody: {
+    label: '仰卧全身', file: 'assets/figure-cowgirl-085.png',
+    pivots: [[512,374],[512,502],[512,672],[512,816],[362,748],[663,748],[213,255],[795,251],[136,893],[889,893]],
+    w: {
+      headEllipse: [512,272,162,196],
+      thighSeg: [[[362,748],[213,255]], [[663,748],[795,251]]],
+      shinSeg: [[[213,255],[136,893]], [[795,251],[889,893]]],
+      footPt: [[136,893],[889,893]],
+      trunkSeg: [[512,417],[512,816]],
+      bands: [519,604,519,570,655,723]
+    },
+    f: {
+      breast: [[396,493],[600,493]], breastSigma2: 1806, breastGate: [434,527],
+      breastTip: [[396,519],[600,519]], pendulumBase: [[396,464],[600,464]], pendLen: 51,
+      hipsBox: [332,740,689,901], hipsCentre: [512,816],
+      torsoBox: [357,374,672,825], torsoMidY: 600,
+      eye: [[467,254],[557,254]], mouth: [512,304], opening: [514,820]
+    },
+    blush: [512,255], pulse: [514,820],
+    /* Same drawn principle scaled to this figure: tip fig y=675 (145px
+       inside, just below the navel), base ellipse fig y=862..931
+       (~173 wide) low at her crotch, short exposed segment at rest.
+       Same stroke scaled: e=1 deep unchanged (~7px exposed, tip 180
+       inside); e=0 pull-out down pullOut=95px, ~137px exposed, tip still
+       ~50px inside, base bottom fig y~1026 (inside the stage margin). */
+    dildo: { restY: 675, openX: 514, openY: 820, deepAbove: 180, len: 256, w: 200, baseH: 69, supinePose: true, pullOut: 95 },
+    dildoZ: 5, cover: false, labia: true,
+    labiaCfg: { pretty: true, vb: '0 0 160 200', w: 164, h: 198, dy: -52, spreadBase: 0, spreadGrow: 7 },
+    hipsAmp: 0.4, torsoUpFollow: 0.4, torsoLowFollow: 0.7, headFollow: 0.2,
+    springT: { thigh: 6, shin: 12, foot: 6 }, fk: 'supine'
+  },
+  cowgirl: {
+    label: '女上', file: 'assets/figure-cowgirl-ride.png',
+    pivots: [[512,265],[512,400],[512,600],[512,760],[420,735],[604,735],[150,715],[874,715],[205,885],[819,885]],
+    w: {
+      headEllipse: [512,190,190,175],
+      thighSeg: [[[420,735],[150,715]], [[604,735],[874,715]]],
+      shinSeg: [[[150,715],[205,885]], [[874,715],[819,885]]],
+      footPt: [[205,885],[819,885]],
+      trunkSeg: [[512,330],[512,770]],
+      bands: [430,510,460,540,640,720],
+      static: [[285,880,739,1024,60],[120,850,300,960,50],[724,850,904,960,50]]
+    },
+    f: {
+      breast: [[438,420],[586,420]], breastSigma2: 3600, breastGate: [350,430],
+      breastTip: [[438,420],[586,420]], pendulumBase: [[438,390],[586,390]], pendLen: 48,
+      hipsBox: [330,650,694,830], hipsCentre: [512,760],
+      torsoBox: [360,300,664,760], torsoMidY: 520,
+      eye: [[473,172],[553,172]], mouth: [512,218], opening: [512,781]
+    },
+    blush: [512,195], pulse: [512,781],
+    dildo: { restY: 706, openX: 512, openY: 781, deepAbove: 119, len: 168, w: 120, spatial: true }, fixedDildo: true,
+    dildoZ: 5, cover: false, labia: true,
+    labiaCfg: { cowgirlSpatial: true, vb: '0 0 220 110', w: 132, h: 72, dy: -9, spreadBase: 0, spreadGrow: 3 },
+    hipsAmp: 1.15, hipsScaleK: 0.03, torsoUpFollow: 0.85, torsoLowFollow: 0.95, headFollow: 0.8,
+    springT: { thigh: 2, shin: 5, foot: 2 }, fk: 'cowgirl'
+  },
+  cowgirl2: {
+    /* Reframed 2026-12-14: source figure scaled 0.84 and translated y+42
+       inside the 1024 canvas (head/hands/legs now inside the stage with
+       margins, matching 女上/女上三 framing); all rig/FFD/opening coords
+       below are the same 0.84 transform. Dildo/labia/squat travel scale
+       with the figure: rest stub ~45, deep stub ~8, shaft ~37, base ~87.
+       The asset's viewer-abdomen mound was extended up to the base bottom
+       (fig y~752-759) so the base rests on it between her hands, and the
+       bottom-left transparent UI-icon notch was filled with leg skin. */
+    label: '女上二', file: 'assets/figure-cowgirl2.png',
+    pivots: [[512,235],[512,361],[512,538],[512,672],[430,630],[593,630],[157,764],[866,764],[401,790],[623,790]],
+    w: {
+      headEllipse: [512,168,168,143],
+      thighSeg: [[[430,630],[157,764]], [[593,630],[866,764]]],
+      shinSeg: [[[157,764],[401,790]], [[866,764],[623,790]]],
+      footPt: [[401,790],[623,790]],
+      trunkSeg: [[512,294],[512,680]],
+      bands: [378,445,403,470,554,622],
+      static: [[233,740,791,902,46]]
+    },
+    f: {
+      breast: [[447,403],[577,403]], breastSigma2: 2540, breastGate: [328,403],
+      breastTip: [[447,403],[577,403]], pendulumBase: [[447,378],[577,378]], pendLen: 40,
+      hipsBox: [359,580,665,731], hipsCentre: [512,672],
+      torsoBox: [376,269,648,672], torsoMidY: 462,
+      eye: [[464,143],[560,143]], mouth: [512,186], opening: [512,680]
+    },
+    blush: [512,168], pulse: [512,680],
+    dildo: { restY: 617, openX: 512, openY: 680, deepAbove: 100, len: 147, w: 101, spatial: true }, fixedDildo: true, squatK: 0.84,
+    dildoZ: 5, cover: false, labia: true,
+    labiaCfg: { cowgirlSpatial: true, vb: '0 0 220 110', w: 111, h: 60, dy: -8, spreadBase: 0, spreadGrow: 3 },
+    hipsAmp: 1.15, hipsScaleK: 0.03, torsoUpFollow: 0.85, torsoLowFollow: 0.95, headFollow: 0.8,
+    springT: { thigh: 2, shin: 5, foot: 2 }, fk: 'cowgirl'
+  },
+  cowgirl3: {
+    label: '女上三', file: 'assets/figure-cowgirl3.png',
+    pivots: [[512,250],[512,400],[512,600],[512,740],[422,713],[604,713],[109,691],[916,691],[218,895],[807,895]],
+    w: {
+      headEllipse: [512,180,185,175],
+      thighSeg: [[[422,713],[109,691]], [[604,713],[916,691]]],
+      shinSeg: [[[109,691],[218,895]], [[916,691],[807,895]]],
+      footPt: [[218,895],[807,895]],
+      trunkSeg: [[512,320],[512,750]],
+      bands: [420,500,450,530,630,710],
+      static: [[200,840,824,1024,55],[110,830,320,970,50],[705,830,915,970,50]]
+    },
+    f: {
+      breast: [[444,422],[582,422]], breastSigma2: 3600, breastGate: [350,430],
+      breastTip: [[444,422],[582,422]], pendulumBase: [[444,392],[582,392]], pendLen: 48,
+      hipsBox: [330,650,694,825], hipsCentre: [512,740],
+      torsoBox: [360,290,664,750], torsoMidY: 520,
+      eye: [[465,153],[560,153]], mouth: [512,201], opening: [512,778]
+    },
+    blush: [512,180], pulse: [512,778],
+    dildo: { restY: 703, openX: 512, openY: 778, deepAbove: 119, len: 168, w: 120, spatial: true }, fixedDildo: true,
+    dildoZ: 5, cover: false, labia: true,
+    labiaCfg: { cowgirlSpatial: true, vb: '0 0 220 110', w: 132, h: 72, dy: -9, spreadBase: 0, spreadGrow: 3 },
+    hipsAmp: 1.15, hipsScaleK: 0.03, torsoUpFollow: 0.85, torsoLowFollow: 0.95, headFollow: 0.8,
+    springT: { thigh: 2, shin: 5, foot: 2 }, fk: 'cowgirl'
+  }
+};
+var currentPose = 'supine';
+var P = POSES.supine;
+var DEG = Math.PI / 180;
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+function ease(p) { if (p < 0.18) return p / 0.18; return 1 - (p - 0.18) / 0.82; }
+function sstep(a, b, x) { var t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+function distSeg(px, py, ax, ay, bx, by) {
+  var dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  var t = L2 ? clamp(((px - ax) * dx + (py - ay) * dy) / L2, 0, 1) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+function falloff(d, r0, r1) { return 1 - sstep(r0, r1, d); }
+function distBox(x, y, x0, y0, x1, y1) {
+  var dx = Math.max(x0 - x, 0, x - x1), dy = Math.max(y0 - y, 0, y - y1);
+  return Math.hypot(dx, dy);
+}
+</script>
+<script>
+'use strict';
+/* ================= DOM ================= */
+var stage = document.getElementById('stage');
+var canvas = document.getElementById('gl');
+var dildoEl = document.getElementById('dildo');
+var cowgirlFarLipEl = document.getElementById('cowgirlFarLip');
+var openingCoverEl = document.getElementById('openingCover');
+var labiaEl = document.getElementById('labia');
+var lipL = document.getElementById('lipL');
+var lipR = document.getElementById('lipR');
+var labiaSlit = document.getElementById('labiaSlit');
+var labiaPretty = document.getElementById('labiaPretty');
+var labiaCowgirl = document.getElementById('labiaCowgirl');
+var cowgirlLipL = document.getElementById('cowgirlLipL');
+var cowgirlLipR = document.getElementById('cowgirlLipR');
+var labiaSimple = document.getElementById('labiaSimple');
+var minoraL = document.getElementById('minoraL');
+var minoraR = document.getElementById('minoraR');
+var majoraL = document.getElementById('majoraL');
+var majoraR = document.getElementById('majoraR');
+var fxCanvas = document.getElementById('fx');
+var fxCtx = fxCanvas.getContext('2d');
+var btnFx = document.getElementById('btnFx');
+var blushEl = document.getElementById('blush');
+var pulseEl = document.getElementById('pulse');
+var hintEl = document.getElementById('hint');
+var loader = document.getElementById('loader');
+var loadText = document.getElementById('loadText');
+var loadBar = document.getElementById('loadBar');
+var btnRetry = document.getElementById('btnRetry');
+var btnPlay = document.getElementById('btnPlay');
+var btnSprint = document.getElementById('btnSprint');
+var btnAuto = document.getElementById('btnAuto');
+var bpmInput = document.getElementById('bpm');
+var depthInput = document.getElementById('depth');
+var bpmVal = document.getElementById('bpmVal');
+var depthVal = document.getElementById('depthVal');
+var statusEl = document.getElementById('status');
+var arousalFill = document.getElementById('arousalFill');
+var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+
+/* ================= frequency-driven effects layer =================
+   Pure overlay (2D canvas, pointer-events none): hearts / sweat / petals /
+   sparkles / breath fog / glow / edge heat lines, tiered by thrust BPM,
+   plus a water splash at the vaginal opening (droplets spray from the
+   entry on each deep thrust, a smaller spray on pull-out, a large burst
+   at climax), a wet sheen around the labia/shaft base, and manga-style
+   onomatopoeia bubbles （拟声气泡） synced to the thrust beats: impact
+   words beside the entry, wet pull-out words, her voice beside her
+   face, and a large burst bubble at climax.
+   Does not touch pose geometry, dildo placement, depths or mechanics.
+   Particle pool capped at 160; paused when the tab is hidden. */
+var fxOn = !reduceMotion;
+/* 后台下发的特效分项开关（embed 模式由父页面 postMessage 更新，默认全开） */
+var fxCfg = { master: true, frequency: true, splash: true, bubbles: true };
+var fxParticles = [];
+var fxIntensity = 0;          /* smoothed 0..1 from effective BPM */
+var fxTier = 'low';           /* low | med | high | sprint | climax */
+var fxSpawnAcc = { heart: 0, petal: 0, spark: 0, fog: 0, sweat: 0, splash: 0 };
+var fxPrevClimax = false;
+var fxAfterglow = 0;
+var FX_MAX = 160;
+var fxSplashTotal = 0;        /* droplets spawned (verify probe) */
+var fxLastClimaxSplash = -1e9;
+var fxBubbles = [];           /* onomatopoeia bubbles, capped at 4 */
+var fxBubbleTotal = 0;        /* bubbles spawned (verify probe) */
+var fxLastBubbleWord = { deep: '', pull: '', voice: '', climax: '' };
+var fxLastClimaxBubble = -1e9;
+var FX_BUBBLE_WORDS = {
+  deep: ['啪！', '噗嗤', '咕叽', '啵！', '啾', '啪啪', '咕啾', '噗滋'],
+  pull: ['咕啾…', '滋溜', '啵…', '咕叽…', '滋…'],
+  voice: ['哈啊…', '嗯…', '啊…', '呜…', '哈啊！', '嗯嗯…'],
+  climax: ['啊啊啊！', '去了…！', '哈啊啊！']
+};
+function fxResize() {
+  var dpr = Math.min(2, window.devicePixelRatio || 1);
+  var w = stage.clientWidth, h = stage.clientHeight;
+  fxCanvas.width = Math.round(w * dpr); fxCanvas.height = Math.round(h * dpr);
+  fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function fxAnchors() {
+  var eyeL = P.f.eye[0], eyeR = P.f.eye[1];
+  var eyeCx = (eyeL[0] + eyeR[0]) / 2, eyeCy = (eyeL[1] + eyeR[1]) / 2;
+  var eyeSep = Math.abs(eyeR[0] - eyeL[0]);
+  var mouth = P.f.mouth;
+  var brL = P.f.breast[0], brR = P.f.breast[1];
+  var chestCx = (brL[0] + brR[0]) / 2, chestCy = (brL[1] + brR[1]) / 2;
+  return {
+    eyeCx: eyeCx, eyeCy: eyeCy, eyeSep: eyeSep, mouth: mouth,
+    chestCx: chestCx, chestCy: chestCy, brL: brL, brR: brR,
+    /* sweat sits on skin: forehead, temples, cheeks, neck, collarbone, chest */
+    sweat: [
+      [eyeCx - eyeSep * 0.55, eyeCy - eyeSep * 0.85], [eyeCx + eyeSep * 0.5, eyeCy - eyeSep * 0.95],
+      [eyeCx - eyeSep * 1.05, eyeCy - eyeSep * 0.25], [eyeCx + eyeSep * 1.05, eyeCy - eyeSep * 0.3],
+      [eyeCx - eyeSep * 0.95, mouth[1] - 6], [eyeCx + eyeSep * 0.95, mouth[1] - 10],
+      [eyeCx - eyeSep * 0.45, mouth[1] + eyeSep * 0.75], [eyeCx + eyeSep * 0.55, mouth[1] + eyeSep * 0.65],
+      [chestCx - eyeSep * 0.9, chestCy - eyeSep * 1.15], [chestCx + eyeSep * 0.9, chestCy - eyeSep * 1.2],
+      [brL[0] - 18, brL[1] - 34], [brR[0] + 18, brR[1] - 38],
+      [chestCx - 26, chestCy - 52], [chestCx + 30, chestCy - 46]
+    ]
+  };
+}
+function fxSpawn(type, x, y, vx, vy, size, life, hue) {
+  if (fxParticles.length >= FX_MAX) {
+    /* splash droplets get priority: evict the oldest ambient particle */
+    if (type !== 'splash' && type !== 'splashRing') return;
+    var evicted = false;
+    for (var ei = 0; ei < fxParticles.length; ei++) {
+      var et = fxParticles[ei].type;
+      if (et === 'petal' || et === 'spark' || et === 'fog' || et === 'heart') {
+        fxParticles.splice(ei, 1); evicted = true; break;
+      }
+    }
+    if (!evicted) return;
+  }
+  fxParticles.push({ type: type, x: x, y: y, vx: vx, vy: vy, size: size,
+    life: life, age: 0, seed: Math.random() * 6.283, hue: hue || 0,
+    rot: (Math.random() - 0.5) * 0.9 });
+}
+function fxHeartPath(c, s) {
+  c.beginPath();
+  c.moveTo(0, s * 0.85);
+  c.bezierCurveTo(-s * 1.15, s * 0.1, -s * 0.72, -s * 0.95, 0, -s * 0.38);
+  c.bezierCurveTo(s * 0.72, -s * 0.95, s * 1.15, s * 0.1, 0, s * 0.85);
+  c.closePath();
+}
+function fxBurst(n, big) {
+  var A = fxAnchors();
+  for (var i = 0; i < n; i++) {
+    var a = Math.random() * 6.283, r = 60 + Math.random() * 170;
+    var p = figToStage(A.chestCx + Math.cos(a) * r, A.chestCy - 10 + Math.sin(a) * r * 0.55);
+    fxSpawn(Math.random() < 0.62 ? 'heart' : 'spark', p[0], p[1],
+      (Math.random() - 0.5) * 46, -34 - Math.random() * (big ? 86 : 52),
+      (big ? 9 : 7) + Math.random() * (big ? 15 : 10), 1.9 + Math.random() * 1.5,
+      Math.random());
+  }
+}
+/* entry anchor in stage coords: cleftX/cleftY from the last applyPose
+   (the opening travels with her hips; the shaft meets the labia there) */
+function fxEntry() {
+  var fx = (typeof dbg !== 'undefined' && dbg && isFinite(dbg.cleftX)) ? dbg.cleftX : P.dildo.openX;
+  var fy = (typeof dbg !== 'undefined' && dbg && isFinite(dbg.cleftY)) ? dbg.cleftY : P.dildo.openY;
+  var st = figToStage(fx, fy);
+  return { x: st[0], y: st[1], figX: fx, figY: fy,
+           shaftHalf: (P.dildo.w || 120) * 0.17 * view.scale };
+}
+/* Water splash at the opening. kind: 'deep' (burst on the deep-thrust
+   peak), 'pull' (smaller spray as the shaft pulls out), 'climax' (large
+   burst), 'drip' (occasional tiny droplets between thrusts). Count,
+   velocity and spread scale with the frequency tier and strength. */
+function fxSplash(strength, kind) {
+  if (!fxOn || !fxCfg.splash || document.hidden) return;
+  if (kind === 'climax') {
+    var nowMs = performance.now();
+    if (nowMs - fxLastClimaxSplash < 450) return; /* fireImpact + climax start dedupe */
+    fxLastClimaxSplash = nowMs;
+  }
+  var E = fxEntry();
+  var tierK = fxTier === 'low' ? 0.45 : fxTier === 'med' ? 0.8
+    : fxTier === 'high' ? 1.15 : fxTier === 'sprint' ? 1.45 : 1.8;
+  var base = kind === 'climax' ? 36 : kind === 'pull' ? 8 : kind === 'drip' ? 1
+    : fxTier === 'low' ? 5 : fxTier === 'med' ? 10 : fxTier === 'high' ? 17
+    : fxTier === 'sprint' ? 21 : 24;
+  var n = Math.max(1, Math.round(base * clamp(strength || 1, 0.35, 1.9) *
+    (kind === 'drip' ? 1 : 0.85 + Math.random() * 0.35)));
+  var sc = Math.max(0.5, view.scale);
+  for (var i = 0; i < n; i++) {
+    var side = Math.random() < 0.5 ? -1 : 1;
+    var ox = side * E.shaftHalf * (0.35 + Math.random() * 0.85);
+    var oy = (Math.random() * 16 - 3) * sc;
+    /* spray outward around the shaft: most droplets arc up-and-out then
+       fall with gravity, some sheet downward along the shaft */
+    var up = Math.random() < (kind === 'pull' ? 0.45 : 0.68);
+    var vx = side * (26 + Math.random() * 118) * tierK * sc * clamp(strength || 1, 0.5, 1.7);
+    var vy = up ? -(34 + Math.random() * 128) * tierK * sc
+                : (24 + Math.random() * 86) * tierK * sc;
+    if (kind === 'drip') { vx *= 0.35; vy = Math.abs(vy) * 0.3 + 8; }
+    fxSpawn('splash', E.x + ox, E.y + oy, vx, vy,
+      (2.8 + Math.random() * 4.6) * Math.max(0.62, view.scale) * (kind === 'climax' ? 1.2 : 1),
+      0.5 + Math.random() * 0.42, Math.random());
+    fxSplashTotal++;
+  }
+  /* splash crown / ring at the opening on impact beats */
+  if (kind === 'deep' || kind === 'climax' || kind === 'pull') {
+    fxSpawn('splashRing', E.x, E.y + 4 * sc, 0, 0,
+      E.shaftHalf * (kind === 'pull' ? 0.85 : 1.15), kind === 'climax' ? 0.62 : 0.46, 0);
+    if (kind === 'climax') fxSpawn('splashRing', E.x, E.y + 9 * sc, 0, 0,
+      E.shaftHalf * 0.8, 0.8, 0.5);
+  }
+}
+/* ---- onomatopoeia bubbles （拟声气泡） ----
+   kind: 'deep' impact word beside the entry, 'pull' wet pull-out word,
+   'voice' her voice beside her face, 'climax' large burst bubble.
+   Spawned from the same beat hooks as the splash; size / frequency /
+   doubles scale with the frequency tier (and drag strength). Bubbles
+   anchor to the entry / face each frame so they track her hips and
+   head, sit offset to the side so the entry and face stay readable,
+   pop in with an overshoot, float up a little and fade. Max 4. */
+function fxBubbleWord(kind) {
+  var list = FX_BUBBLE_WORDS[kind];
+  var w = list[(Math.random() * list.length) | 0];
+  for (var i = 0; i < 6 && w === fxLastBubbleWord[kind]; i++)
+    w = list[(Math.random() * list.length) | 0];
+  fxLastBubbleWord[kind] = w;
+  return w;
+}
+function fxBubble(kind, strength, side, scaleMul) {
+  if (!fxOn || !fxCfg.bubbles || document.hidden) return;
+  var ui = clamp(view.scale * 1.45, 0.74, 1.18);
+  var tierSize = fxTier === 'low' ? 24 : fxTier === 'med' ? 26
+    : fxTier === 'high' ? 30 : 34;
+  var base = kind === 'climax' ? 45 : kind === 'voice' ? tierSize - 3
+    : kind === 'pull' ? tierSize - 2 : tierSize;
+  var size = base * ui * clamp(0.88 + (strength || 1) * 0.16, 0.95, 1.25) *
+    (0.92 + Math.random() * 0.18) * (scaleMul || 1);
+  var life = kind === 'climax' ? 2.3 : kind === 'voice' ? 1.35
+    : fxTier === 'low' ? 1.5 : fxTier === 'med' ? 1.15
+    : fxTier === 'high' ? 0.98 : 0.88;
+  if (fxBubbles.length >= 4) {
+    var drop = 0;
+    for (var i = 0; i < fxBubbles.length; i++)
+      if (fxBubbles[i].kind !== 'climax') { drop = i; break; }
+    fxBubbles.splice(drop, 1);
+  }
+  var bSide = side || (Math.random() < 0.5 ? -1 : 1);
+  var bDy = (kind === 'deep' ? -36 : kind === 'pull' ? -14 : -8) * ui +
+    (Math.random() - 0.5) * 30 * ui;
+  if (kind !== 'climax') {
+    /* keep same-anchor words from stacking on one side: flip to the free
+       side, or stack higher when both sides are busy */
+    var busy = { '-1': false, '1': false };
+    for (var bi = 0; bi < fxBubbles.length; bi++) {
+      var ob = fxBubbles[bi];
+      var sameAnchor = kind === 'voice' ? ob.kind === 'voice'
+        : (ob.kind === 'deep' || ob.kind === 'pull');
+      if (sameAnchor && ob.age < ob.life * 0.72)
+        busy[String(ob.side)] = true;
+    }
+    if (busy[String(bSide)] && !busy[String(-bSide)]) bSide = -bSide;
+    else if (busy[String(bSide)]) bDy -= 68 * ui;
+  }
+  fxBubbles.push({
+    kind: kind, text: fxBubbleWord(kind),
+    side: bSide,
+    size: size, life: life, age: 0,
+    rot: (Math.random() - 0.5) * 0.18,
+    dy: bDy,
+    seed: Math.random() * 6.283,
+    star: kind === 'climax' ||
+      (kind === 'deep' && (fxTier === 'high' || fxTier === 'sprint'))
+  });
+  fxBubbleTotal++;
+}
+function fxBubbleClimax() {
+  var nowMs = performance.now();
+  if (nowMs - fxLastClimaxBubble < 900) return; /* beat + transition dedupe */
+  fxLastClimaxBubble = nowMs;
+  fxBubble('climax', 1.5, Math.random() < 0.5 ? -1 : 1, 1);
+}
+function fxDrawBubbles(c, dt, W, H) {
+  if (!fxBubbles.length) return;
+  var ui = clamp(view.scale * 1.45, 0.74, 1.18);
+  var A = null, E = null;
+  for (var i = fxBubbles.length - 1; i >= 0; i--) {
+    var b = fxBubbles[i];
+    b.age += dt;
+    if (b.age >= b.life) { fxBubbles.splice(i, 1); continue; }
+    var t = b.age / b.life;
+    /* pop-in with overshoot, then settle */
+    var pp = Math.min(1, b.age / 0.18), pm = pp - 1;
+    var pop = 1 + 2.70158 * pm * pm * pm + 1.70158 * pm * pm;
+    var alpha = Math.min(1, b.age / 0.06) *
+      (t > 0.65 ? Math.max(0, 1 - (t - 0.65) / 0.35) : 1);
+    c.font = '700 ' + b.size.toFixed(1) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+    var tw = c.measureText(b.text).width;
+    var halfW = tw / 2 + b.size * 0.52, halfH = b.size * 0.78;
+    /* anchor point + bubble centre (offset to the side, clamped on-stage) */
+    var ax, ay, cx, cy;
+    if (b.kind === 'climax') {
+      ax = W / 2; ay = H * 0.3;
+      cx = W / 2 + b.side * W * 0.23; cy = H * 0.3;
+    } else if (b.kind === 'voice') {
+      if (!A) A = fxAnchors();
+      var mp = figToStage(A.mouth[0], A.mouth[1]);
+      ax = mp[0]; ay = mp[1];
+      cx = ax + b.side * (A.eyeSep * view.scale * 0.95 + halfW + 10 * ui);
+      cy = ay - A.eyeSep * view.scale * 0.55 + b.dy;
+    } else {
+      if (!E) E = fxEntry();
+      ax = E.x; ay = E.y;
+      cx = ax + b.side * (E.shaftHalf + halfW + 14 * ui);
+      cy = ay + b.dy;
+    }
+    cy -= b.age * (b.kind === 'climax' ? 11 : b.kind === 'voice' ? 17 : 23) * ui;
+    cx = clamp(cx, halfW + 6, W - halfW - 6);
+    cy = clamp(cy, halfH + 6, H - halfH - 6);
+    c.save();
+    c.translate(cx, cy);
+    c.rotate(b.rot + Math.sin(b.age * 5 + b.seed) * 0.02);
+    c.scale(Math.max(0.01, pop), Math.max(0.01, pop));
+    c.globalAlpha = alpha;
+    c.shadowColor = 'rgba(190,60,95,.35)'; c.shadowBlur = 9 * ui;
+    c.shadowOffsetY = 3 * ui;
+    /* tail pointing back toward the entry / mouth */
+    if (b.kind !== 'climax') {
+      c.fillStyle = 'rgba(255,246,248,.96)';
+      c.beginPath();
+      c.moveTo(-b.side * halfW * 0.72, halfH * 0.18);
+      c.lineTo(-b.side * (halfW + 17 * ui), halfH * 0.72);
+      c.lineTo(-b.side * halfW * 0.38, halfH * 0.72);
+      c.closePath(); c.fill();
+    }
+    if (b.star) {
+      /* manga starburst accent */
+      var spikes = 12, rx = halfW * 1.16, ry = halfH * 1.38;
+      c.beginPath();
+      for (var si = 0; si < spikes * 2; si++) {
+        var ang = si / (spikes * 2) * 6.283;
+        var rr = si % 2 === 0 ? 1 : 0.78;
+        var px = Math.cos(ang) * rx * rr, py = Math.sin(ang) * ry * rr;
+        if (si === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.closePath();
+      c.fillStyle = b.kind === 'climax' ? 'rgba(255,238,243,.97)' : 'rgba(255,243,246,.96)';
+      c.fill();
+      c.shadowBlur = 0; c.shadowOffsetY = 0;
+      c.strokeStyle = 'rgba(232,72,111,.95)';
+      c.lineWidth = Math.max(1.6, 2.4 * ui); c.stroke();
+    } else {
+      c.beginPath(); c.ellipse(0, 0, halfW, halfH, 0, 0, 6.283);
+      c.fillStyle = 'rgba(255,246,248,.95)'; c.fill();
+      c.shadowBlur = 0; c.shadowOffsetY = 0;
+      c.strokeStyle = 'rgba(232,106,138,.9)';
+      c.lineWidth = Math.max(1.4, 2 * ui); c.stroke();
+    }
+    c.fillStyle = (b.kind === 'deep' || b.kind === 'climax') ? '#c22a4d' : '#5b2333';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(b.text, 0, b.size * 0.04);
+    c.restore();
+  }
+  c.globalAlpha = 1;
+}
+
+function fxOnPullout(strength) {
+  if (!fxOn || document.hidden) return;
+  fxSplash(clamp(strength || 1, 0.35, 1.6), 'pull');
+  if (state.climax) return;
+  var pullP = fxTier === 'low' ? 0.35 : fxTier === 'med' ? 0.5
+    : fxTier === 'high' ? 0.75 : 0.85;
+  if (strength > 1.25) pullP += 0.2;
+  if (Math.random() < pullP) fxBubble('pull', strength);
+  if ((fxTier === 'high' || fxTier === 'sprint') && Math.random() < 0.2)
+    fxBubble('voice', strength);
+}
+function fxOnBeat(strength) {
+  if (!fxOn || document.hidden) return;
+  fxSplash(strength, state.climax ? 'climax' : 'deep');
+  if (state.climax) {
+    fxBubbleClimax();
+  } else {
+    var deepP = fxTier === 'low' ? 0.5 : fxTier === 'med' ? 0.8 : 1;
+    if (strength > 1.25) deepP += 0.3; /* fast manual drag */
+    var side = Math.random() < 0.5 ? -1 : 1;
+    if (Math.random() < deepP) fxBubble('deep', strength, side);
+    /* occasional second smaller impact word on the other side */
+    var doubleP = fxTier === 'sprint' ? 0.3 : fxTier === 'high' ? 0.18 : 0;
+    if (Math.random() < doubleP) fxBubble('deep', strength, -side, 0.78);
+    var voiceP = fxTier === 'low' ? (state.arousal > 35 ? 0.08 : 0.02)
+      : fxTier === 'med' ? 0.28 : fxTier === 'high' ? 0.5 : 0.62;
+    if (state.arousal > 70) voiceP += 0.15;
+    if (Math.random() < voiceP) fxBubble('voice', strength);
+  }
+  if (fxCfg.frequency && (fxTier === 'high' || fxTier === 'sprint' || state.climax)) {
+    var A = fxAnchors();
+    var n = state.sprint ? 5 : 3;
+    for (var i = 0; i < n; i++) {
+      var a = A.sweat[(Math.random() * A.sweat.length) | 0];
+      var p = figToStage(a[0], a[1]);
+      var dir = a[0] < 512 ? -1 : 1;
+      fxSpawn('sweatFly', p[0], p[1], dir * (38 + Math.random() * 72) * strength,
+        -26 - Math.random() * 58, 2.4 + Math.random() * 2.6, 0.75 + Math.random() * 0.4, 0);
+    }
+    if (state.sprint) fxBurst(3, false);
+  }
+}
+function fxUpdate(dt, bpmEff) {
+  if (!fxOn) { if (fxParticles.length || fxBubbles.length) { fxParticles.length = 0; fxBubbles.length = 0; fxCtx.clearRect(0, 0, view.stageW, view.stageH); } return; }
+  if (document.hidden) return;
+  var playingNow = state.playing || manual.active || state.climax;
+  var target = playingNow ? clamp((bpmEff - 30) / 210, 0, 1) : 0.12;
+  target = Math.max(target, clamp(state.arousal / 100, 0, 1) * 0.55);
+  if (state.climax) target = 1;
+  fxIntensity += (target - fxIntensity) * Math.min(1, dt * 2.2);
+  fxTier = state.climax ? 'climax' : state.sprint ? 'sprint'
+    : bpmEff >= 118 ? 'high' : bpmEff >= 74 ? 'med' : 'low';
+  if (state.climax && !fxPrevClimax) { if (fxCfg.frequency) fxBurst(34, true); fxSplash(1.35, 'climax'); fxBubbleClimax(); fxAfterglow = 3.2; }
+  fxPrevClimax = state.climax;
+  if (fxAfterglow > 0) fxAfterglow = Math.max(0, fxAfterglow - dt);
+  var A = fxAnchors();
+  var I = fxIntensity;
+  /* ---- spawn by tier ---- */
+  var rates = {
+    petal: fxTier === 'low' ? 4.2 : fxTier === 'med' ? 1.2 : 0,
+    spark: fxTier === 'low' ? 3.6 : fxTier === 'med' ? 2.2 : 3.6,
+    fog: (fxTier === 'low' || fxTier === 'med') ? 0.85 : 0.3,
+    heart: fxTier === 'med' ? 3.2 : fxTier === 'high' ? 9 : fxTier === 'sprint' ? 16 : fxTier === 'climax' ? 12 : 0,
+    sweat: fxTier === 'high' ? 2.2 : fxTier === 'sprint' ? 5 : 0,
+    splash: fxTier === 'low' ? 0.7 : fxTier === 'med' ? 1.4 : fxTier === 'high' ? 3.2
+      : fxTier === 'sprint' ? 6 : 8
+  };
+  if (!playingNow) { rates.heart *= 0.25; rates.sweat = 0; rates.splash = 0; }
+  if (!fxCfg.frequency) { rates.petal = 0; rates.spark = 0; rates.fog = 0; rates.heart = 0; rates.sweat = 0; }
+  if (!fxCfg.splash) rates.splash = 0;
+  Object.keys(rates).forEach(function (k) {
+    fxSpawnAcc[k] += rates[k] * dt;
+    while (fxSpawnAcc[k] >= 1) {
+      fxSpawnAcc[k] -= 1;
+      if (k === 'heart') {
+        var side = Math.random() < 0.5 ? -1 : 1;
+        var hp = figToStage(A.chestCx + side * (70 + Math.random() * 150),
+          A.chestCy - 30 - Math.random() * 190);
+        fxSpawn('heart', hp[0], hp[1], side * (4 + Math.random() * 14),
+          -(30 + I * 58 + Math.random() * 26), 6 + Math.random() * (7 + I * 9),
+          2.4 + Math.random() * 1.6, Math.random());
+      } else if (k === 'petal') {
+        var pp = figToStage(180 + Math.random() * 664, 120 + Math.random() * 420);
+        fxSpawn('petal', pp[0], pp[1], (Math.random() - 0.5) * 16,
+          12 + Math.random() * 20, 5 + Math.random() * 6, 4.2 + Math.random() * 2.4, Math.random());
+      } else if (k === 'spark') {
+        var sp = figToStage(A.chestCx + (Math.random() - 0.5) * 520,
+          A.chestCy - 190 + Math.random() * 330);
+        fxSpawn('spark', sp[0], sp[1], (Math.random() - 0.5) * 12,
+          -(8 + Math.random() * 20), 3.5 + Math.random() * 5, 1.6 + Math.random() * 1.4, Math.random());
+      } else if (k === 'fog') {
+        var fp = figToStage(A.mouth[0] + (Math.random() - 0.5) * 26, A.mouth[1] + 12);
+        fxSpawn('fog', fp[0], fp[1], (Math.random() - 0.5) * 10,
+          13 + Math.random() * 12, 13 + Math.random() * 15, 1.7 + Math.random(), 0);
+      } else if (k === 'splash') {
+        fxSplash(0.4 + I * 0.5, 'drip');
+      } else if (k === 'sweat') {
+        var sa = A.sweat[(Math.random() * A.sweat.length) | 0];
+        var wp = figToStage(sa[0], sa[1]);
+        var dir2 = sa[0] < 512 ? -1 : 1;
+        fxSpawn('sweatFly', wp[0], wp[1], dir2 * (30 + Math.random() * 64),
+          -18 - Math.random() * 46, 2.2 + Math.random() * 2.4, 0.8 + Math.random() * 0.4, 0);
+      }
+    }
+  });
+  /* ---- draw ---- */
+  var W = view.stageW, H = view.stageH, c = fxCtx, now = performance.now() / 1000;
+  c.clearRect(0, 0, W, H);
+  var beat = 0.5 + 0.5 * Math.sin(phase * 6.283);
+  /* warm glow around her, pulsing gently with the thrust rhythm */
+  var gp = figToStage(A.chestCx, A.chestCy - 40);
+  var gr = Math.max(W, H) * (0.34 + 0.16 * I + 0.03 * beat * I);
+  var glow = c.createRadialGradient(gp[0], gp[1], 0, gp[0], gp[1], gr);
+  var glowA = fxCfg.frequency ? 0.05 + 0.13 * I + (fxAfterglow > 0 ? 0.08 * Math.min(1, fxAfterglow) : 0) : 0;
+  glow.addColorStop(0, 'rgba(255,150,150,' + glowA.toFixed(3) + ')');
+  glow.addColorStop(0.55, 'rgba(255,120,140,' + (glowA * 0.45).toFixed(3) + ')');
+  glow.addColorStop(1, 'rgba(255,120,140,0)');
+  c.fillStyle = glow; c.fillRect(0, 0, W, H);
+  /* cheek blush deepens with frequency (over the existing face blush) */
+  var blushA = fxCfg.frequency ? 0.04 + 0.30 * I + (state.climax ? 0.14 : 0) : 0;
+  [-1, 1].forEach(function (sd) {
+    var bp = figToStage(A.eyeCx + sd * A.eyeSep * 0.92, A.mouth[1] - A.eyeSep * 0.34);
+    var rx = A.eyeSep * 0.62 * view.scale, ry = rx * 0.52;
+    c.save(); c.translate(bp[0], bp[1]); c.scale(1, ry / rx);
+    var bg = c.createRadialGradient(0, 0, 0, 0, 0, rx);
+    bg.addColorStop(0, 'rgba(244,96,118,' + blushA.toFixed(3) + ')');
+    bg.addColorStop(1, 'rgba(244,96,118,0)');
+    c.fillStyle = bg; c.beginPath(); c.arc(0, 0, rx, 0, 6.283); c.fill(); c.restore();
+  });
+  /* sweat sheen droplets on skin (medium tier and up) */
+  var sweatA = clamp((bpmEff - 78) / 72, 0, 1) * (playingNow ? 1 : 0.35);
+  if (state.climax) sweatA = 1;
+  if (fxCfg.frequency && sweatA > 0.02) {
+    A.sweat.forEach(function (a, i) {
+      var p = figToStage(a[0], a[1]);
+      var glisten = 0.55 + 0.45 * Math.sin(now * 3.1 + i * 1.7);
+      var r = (2.1 + (i % 4) * 0.55) * Math.max(0.8, view.scale * 1.6);
+      var dg = c.createRadialGradient(p[0] - r * 0.35, p[1] - r * 0.4, 0, p[0], p[1], r * 1.5);
+      dg.addColorStop(0, 'rgba(255,255,255,' + (0.85 * sweatA * glisten).toFixed(3) + ')');
+      dg.addColorStop(0.45, 'rgba(190,225,255,' + (0.5 * sweatA).toFixed(3) + ')');
+      dg.addColorStop(1, 'rgba(160,205,245,0)');
+      c.fillStyle = dg;
+      c.beginPath();
+      c.moveTo(p[0], p[1] - r * 1.65);
+      c.quadraticCurveTo(p[0] + r, p[1] + r * 0.25, p[0], p[1] + r);
+      c.quadraticCurveTo(p[0] - r, p[1] + r * 0.25, p[0], p[1] - r * 1.65);
+      c.fill();
+    });
+  }
+  /* wet sheen around the labia / shaft base, intensifying with frequency:
+     a soft glossy halo plus bright arcs hugging the shaft sides, so the
+     entry reads wet between splashes without covering it */
+  var E2 = fxEntry();
+  var wetA = clamp(0.16 + 0.6 * I + clamp(state.arousal / 100, 0, 1) * 0.22, 0, 1) *
+    (playingNow ? 1 : 0.45);
+  if (state.climax) wetA = 1;
+  if (fxCfg.splash && wetA > 0.03) {
+    var wrx = E2.shaftHalf * 2.35, wry = wrx * 0.78;
+    var wy = E2.y + E2.shaftHalf * 0.55;
+    c.save(); c.translate(E2.x, wy); c.scale(1, wry / wrx);
+    var wg = c.createRadialGradient(0, 0, 0, 0, 0, wrx);
+    wg.addColorStop(0, 'rgba(255,214,228,' + (0.20 * wetA).toFixed(3) + ')');
+    wg.addColorStop(0.55, 'rgba(205,228,255,' + (0.13 * wetA).toFixed(3) + ')');
+    wg.addColorStop(1, 'rgba(205,228,255,0)');
+    c.fillStyle = wg; c.beginPath(); c.arc(0, 0, wrx, 0, 6.283); c.fill();
+    c.restore();
+    var sheenPulse = 0.75 + 0.4 * beat * I;
+    c.lineCap = 'round';
+    [-1, 1].forEach(function (sd) {
+      c.strokeStyle = 'rgba(255,255,255,' + (0.5 * wetA * sheenPulse).toFixed(3) + ')';
+      c.lineWidth = Math.max(1.2, 2.6 * view.scale);
+      c.beginPath();
+      c.ellipse(E2.x, E2.y + E2.shaftHalf * 0.35, E2.shaftHalf * 1.22,
+        E2.shaftHalf * 0.92, 0, sd < 0 ? 2.55 : -0.55, sd < 0 ? 3.75 : 0.75);
+      c.stroke();
+      /* glossy streak running down the shaft side */
+      var sx0 = E2.x + sd * E2.shaftHalf * 0.82;
+      var lg = c.createLinearGradient(0, E2.y, 0, E2.y + E2.shaftHalf * 3.1);
+      lg.addColorStop(0, 'rgba(255,255,255,' + (0.55 * wetA * sheenPulse).toFixed(3) + ')');
+      lg.addColorStop(1, 'rgba(220,238,255,0)');
+      c.strokeStyle = lg; c.lineWidth = Math.max(1, 2 * view.scale);
+      c.beginPath(); c.moveTo(sx0, E2.y + 2);
+      c.quadraticCurveTo(sx0 + sd * E2.shaftHalf * 0.18, E2.y + E2.shaftHalf * 1.6,
+        sx0 + sd * E2.shaftHalf * 0.3, E2.y + E2.shaftHalf * 3.1);
+      c.stroke();
+    });
+  }
+  /* edge heat / speed lines at high frequency; radial burst in sprint */
+  if (fxCfg.frequency && (fxTier === 'high' || fxTier === 'sprint' || state.climax)) {
+    var lineA = (fxTier === 'sprint' ? 0.34 : 0.2) * (0.55 + 0.45 * beat);
+    c.strokeStyle = 'rgba(255,140,150,' + lineA.toFixed(3) + ')';
+    c.lineWidth = 2; c.lineCap = 'round';
+    var cx = W / 2, cy = H * 0.46, nL = fxTier === 'sprint' ? 26 : 16;
+    for (var li = 0; li < nL; li++) {
+      var ang = li / nL * 6.283 + 0.12;
+      var r0 = Math.max(W, H) * (0.40 + 0.05 * Math.sin(now * 7 + li * 2.3));
+      var r1 = r0 + 26 + 44 * I + 18 * Math.sin(now * 11 + li);
+      c.beginPath();
+      c.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0 * 0.78);
+      c.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1 * 0.78);
+      c.stroke();
+    }
+  }
+  if (fxCfg.frequency && (fxTier === 'sprint' || state.climax)) {
+    var vg = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.34, W / 2, H / 2, Math.max(W, H) * 0.72);
+    vg.addColorStop(0, 'rgba(190,40,70,0)');
+    vg.addColorStop(1, 'rgba(190,40,70,' + (0.10 + 0.13 * beat).toFixed(3) + ')');
+    c.fillStyle = vg; c.fillRect(0, 0, W, H);
+  }
+  /* particles */
+  for (var i = fxParticles.length - 1; i >= 0; i--) {
+    var q = fxParticles[i];
+    q.age += dt;
+    if (q.age >= q.life) { fxParticles.splice(i, 1); continue; }
+    var t = q.age / q.life;
+    var fade = Math.sin(Math.min(1, t) * Math.PI);
+    if (q.type === 'sweatFly') { q.vy += 330 * dt; }
+    if (q.type === 'splash') { q.vy += 680 * Math.max(0.5, view.scale) * dt; q.vx *= (1 - 0.55 * dt); }
+    q.x += (q.vx + (q.type === 'splash' || q.type === 'splashRing' ? 0 : Math.sin(now * 2.4 + q.seed) * (q.type === 'heart' ? 17 : 7))) * dt;
+    q.y += q.vy * dt;
+    c.save(); c.translate(q.x, q.y);
+    if (q.type === 'heart') {
+      c.rotate(Math.sin(now * 2 + q.seed) * 0.28 + q.rot * 0.4);
+      var hs = q.size * (0.75 + 0.35 * fade);
+      c.globalAlpha = 0.16 + 0.62 * fade;
+      c.fillStyle = q.hue < 0.5 ? '#f26d8d' : '#e8486f';
+      c.shadowColor = 'rgba(240,90,130,.55)'; c.shadowBlur = 7;
+      fxHeartPath(c, hs); c.fill();
+      c.shadowBlur = 0; c.globalAlpha *= 0.75; c.fillStyle = '#ffd3de';
+      fxHeartPath(c, hs * 0.52); c.fill();
+    } else if (q.type === 'petal') {
+      c.rotate(q.seed + now * 0.7);
+      c.globalAlpha = 0.34 * fade; c.fillStyle = '#f7b8c4';
+      c.beginPath(); c.ellipse(0, 0, q.size, q.size * 0.52, 0, 0, 6.283); c.fill();
+    } else if (q.type === 'spark') {
+      c.rotate(q.seed + now * 1.6);
+      c.globalAlpha = 0.75 * fade; c.fillStyle = '#ffe3a8';
+      var ss = q.size * (0.6 + 0.6 * fade);
+      c.beginPath();
+      c.moveTo(0, -ss); c.quadraticCurveTo(ss * 0.18, -ss * 0.18, ss, 0);
+      c.quadraticCurveTo(ss * 0.18, ss * 0.18, 0, ss);
+      c.quadraticCurveTo(-ss * 0.18, ss * 0.18, -ss, 0);
+      c.quadraticCurveTo(-ss * 0.18, -ss * 0.18, 0, -ss);
+      c.fill();
+    } else if (q.type === 'fog') {
+      var fr = q.size * (0.7 + t * 1.15);
+      var fg = c.createRadialGradient(0, 0, 0, 0, 0, fr);
+      fg.addColorStop(0, 'rgba(255,252,248,' + (0.30 * fade).toFixed(3) + ')');
+      fg.addColorStop(1, 'rgba(255,252,248,0)');
+      c.fillStyle = fg; c.beginPath(); c.arc(0, 0, fr, 0, 6.283); c.fill();
+    } else if (q.type === 'splash') {
+      /* glossy translucent droplet stretched along its velocity */
+      var spd = Math.hypot(q.vx, q.vy);
+      c.rotate(Math.atan2(q.vy, q.vx));
+      c.globalAlpha = 0.95 * (1 - t * t * 0.85);
+      var dlen = q.size * (1.5 + Math.min(1.6, spd / 190));
+      var dg2 = c.createRadialGradient(-dlen * 0.3, -q.size * 0.3, 0, 0, 0, dlen);
+      dg2.addColorStop(0, 'rgba(255,255,255,.98)');
+      dg2.addColorStop(0.4, q.hue < 0.72 ? 'rgba(196,230,255,.82)' : 'rgba(255,205,224,.82)');
+      dg2.addColorStop(1, 'rgba(175,218,250,0)');
+      c.fillStyle = dg2;
+      c.beginPath(); c.ellipse(0, 0, dlen, q.size * 0.62, 0, 0, 6.283); c.fill();
+      c.globalAlpha *= 0.9; c.fillStyle = 'rgba(255,255,255,.95)';
+      c.beginPath(); c.arc(-dlen * 0.34, -q.size * 0.26, q.size * 0.3, 0, 6.283); c.fill();
+    } else if (q.type === 'splashRing') {
+      /* expanding crown ring at the opening */
+      var rrx = q.size * (0.55 + t * 2.05), rry = rrx * 0.4;
+      c.globalAlpha = 0.6 * (1 - t);
+      c.strokeStyle = 'rgba(214,238,255,.9)';
+      c.lineWidth = Math.max(0.6, 2.6 * (1 - t) * Math.max(0.6, view.scale));
+      c.beginPath(); c.ellipse(0, 0, rrx, rry, 0, 0, 6.283); c.stroke();
+      c.fillStyle = 'rgba(235,248,255,.95)';
+      for (var ci = 0; ci < 9; ci++) {
+        var ca = Math.PI + ci / 8 * Math.PI; /* crown tips on the upper arc */
+        var cr = q.size * 0.16 * (1 - t) + 0.7;
+        c.beginPath();
+        c.arc(Math.cos(ca) * rrx, Math.sin(ca) * rry - cr * 1.4, cr, 0, 6.283);
+        c.fill();
+      }
+    } else if (q.type === 'sweatFly') {
+      c.globalAlpha = 0.9 * (1 - t);
+      var sg = c.createRadialGradient(-q.size * 0.3, -q.size * 0.35, 0, 0, 0, q.size * 1.6);
+      sg.addColorStop(0, 'rgba(255,255,255,.95)');
+      sg.addColorStop(0.5, 'rgba(185,222,255,.75)');
+      sg.addColorStop(1, 'rgba(160,205,245,0)');
+      c.fillStyle = sg;
+      c.beginPath();
+      c.moveTo(0, -q.size * 1.6);
+      c.quadraticCurveTo(q.size, q.size * 0.2, 0, q.size);
+      c.quadraticCurveTo(-q.size, q.size * 0.2, 0, -q.size * 1.6);
+      c.fill();
+    }
+    c.restore();
+  }
+  c.globalAlpha = 1;
+  fxDrawBubbles(c, dt, W, H);
+}
+btnFx.textContent = fxOn ? '特效开' : '特效关';
+btnFx.classList.toggle('on', fxOn);
+btnFx.addEventListener('click', function () {
+  fxOn = !fxOn;
+  btnFx.textContent = fxOn ? '特效开' : '特效关';
+  btnFx.classList.toggle('on', fxOn);
+  if (!fxOn) { fxParticles.length = 0; fxBubbles.length = 0; fxCtx.clearRect(0, 0, view.stageW, view.stageH); }
+});
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) fxCtx.clearRect(0, 0, view.stageW, view.stageH);
+});
+
+/* ================= WebGL2 renderer (zero-SDK ArtMesh, skill Phase 2) ================= */
+var gl = canvas.getContext('webgl2', { alpha: true, antialias: true, stencil: false, premultipliedAlpha: true });
+if (!gl) {
+  loadText.textContent = '当前浏览器不支持 WebGL2，无法运行 Live2D 骨架。';
+  throw new Error('no webgl2');
+}
+var VS =
+  'attribute vec2 a_pos; attribute vec2 a_uv;' +
+  'uniform vec2 u_stage; uniform float u_scale; uniform vec2 u_offset;' +
+  'varying vec2 v_uv;' +
+  'void main(){' +
+  '  vec2 p = (a_pos - vec2(0.0, 0.0)) * u_scale + u_offset;' +
+  '  gl_Position = vec4(p.x / u_stage.x * 2.0 - 1.0, 1.0 - p.y / u_stage.y * 2.0, 0.0, 1.0);' +
+  '  v_uv = a_uv;' +
+  '}';
+var FS =
+  'precision mediump float; varying vec2 v_uv; uniform sampler2D u_tex;' +
+  'void main(){ vec4 c = texture2D(u_tex, v_uv); if (c.a < 0.01) discard; gl_FragColor = c; }';
+function compile(type, src) {
+  var s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+var prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+var aPos = gl.getAttribLocation(prog, 'a_pos');
+var aUv = gl.getAttribLocation(prog, 'a_uv');
+var uStage = gl.getUniformLocation(prog, 'u_stage');
+var uScale = gl.getUniformLocation(prog, 'u_scale');
+var uOffset = gl.getUniformLocation(prog, 'u_offset');
+var uTex = gl.getUniformLocation(prog, 'u_tex');
+gl.enable(gl.BLEND);
+gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); /* premultiplied alpha */
+gl.clearColor(0, 0, 0, 0);
+
+/* view: full 1024 canvas fills stage height, centered, with 15px top/bottom
+   margin in figure coords so the (already frame-clipped) feet never clip more */
+var view = { scale: 1, offsetX: 0, offsetY: 0, stageW: 0, stageH: 0 };
+function resize() {
+  var dpr = Math.min(2, window.devicePixelRatio || 1);
+  var w = stage.clientWidth, h = stage.clientHeight;
+  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  view.stageW = w; view.stageH = h;
+  if (window.__L2D_EMBED) {
+    /* embed：按宽高同时适配，整个人物完整可见（只改取景，不改几何） */
+    view.scale = Math.min(h / (1024 + 30), w / 1024);
+    view.offsetX = (w - 1024 * view.scale) / 2;
+    view.offsetY = (h - 1024 * view.scale) / 2;
+  } else {
+    view.scale = h / (1024 + 30);
+    view.offsetX = (w - 1024 * view.scale) / 2;
+    view.offsetY = 15 * view.scale;
+  }
+  gl.uniform2f(uStage, w, h);
+  gl.uniform1f(uScale, view.scale);
+  gl.uniform2f(uOffset, view.offsetX, view.offsetY);
+  fxResize();
+  placeOverlays();
+  placeDildo();
+  placeOpeningCover(0, 1, 1, 1);
+}
+/* dildo geometry (1024 figure coords) — v6 真插入（读起来像插进去），v7 静止上提，
+   v8 默认已插入：穴口中心实测 (503, 720)（暗缝 x 500-507, y 685-754）；
+   尖端锚定穴口，随臀部平移 hipsTy 上下跟随；v8 静止尖端 y=690（穴口中心
+   上方约 30px——默认就是插进去的，不再只是贴在入口处），行程
+   (690-(720-40+hipsTy)) * e —— e=1 时尖端到穴口中心上方 40px（插进体内，
+   藏在穴口覆盖层后），与 depth 无关；长度随插入大幅缩短
+   scaleY = max(0.15, 1 - e*(0.35+0.35*depth))（深度 0.6 时 1->0.44，
+   深度 1.0 时 1->0.30），底座上抬、露在外面的杆身明显变短。
+   v5 的教训：尖端只到穴口坐标还不够 —— 旧 mask 把杆身在穴口下方
+   59px 处横切断，杆身悬在穴口下、读起来像没插进去；v6 不用 mask，
+   改由穴口覆盖层（在假阳具之上的皮肤贴片）遮住尖端、杆身从裂口穿入。 */
+var DILDO_W = 60, DILDO_H = 334;
+function dildoLen() { return (P.dildo && P.dildo.len) || DILDO_H; }
+function DILDO_TIP_REST_Y() { return P.dildo.restY; }
+function DILDO_OPEN_X() { return P.dildo.openX; }
+function DILDO_OPEN_Y() { return P.dildo.openY; }
+function DILDO_TIP_DEEP_ABOVE() { return P.dildo.deepAbove; }
+function figToStage(x, y) {
+  return [ x * view.scale + view.offsetX, y * view.scale + view.offsetY ];
+}
+/* dildo SVG base position: tip at rest (DILDO_OPEN_X, 690), 60 fig px wide.
+   The tip is the SVG top edge (CSS transform-origin 50% 0), so a scaleY
+   shortening keeps the tip fixed and raises the base. Per-frame stroke +
+   scaleY are applied in applyPose via dildoEl.style.transform. */
+function layoutDildo() {
+  var len = dildoLen();
+  var set = function (id, d) { document.getElementById(id).setAttribute('d', d); };
+  var mask = document.getElementById('dildoEntryMask');
+  var maskRect = document.getElementById('dildoMaskRect');
+  if (P.dildo.supinePose) {
+    /* Supine per the user's annotated drawing. The SVG is displayed wider
+       than its 120-unit viewBox (235 fig px close-up / 200 full-body), so
+       the local 104-unit base becomes the drawn ~204/~173 fig px wide flat
+       ellipse and the shaft reads ~82/~70 fig px at the entry. The entry
+       mask hides everything above the opening: the long internal part
+       (red in the drawing, reaching just below her navel) is never drawn
+       over her abdomen. Only the short segment below the opening and the
+       wide flat base ellipse low at her crotch are visible. The whole
+       rigid dildo translates along its axis when thrusting. */
+    dildoEl.setAttribute('viewBox', '0 0 120 ' + len);
+    mask.setAttribute('width', '120'); maskRect.setAttribute('width', '120');
+    var sgrad = document.getElementById('shaftGrad');
+    sgrad.setAttribute('x1', '0'); sgrad.setAttribute('y1', '0');
+    sgrad.setAttribute('x2', '1'); sgrad.setAttribute('y2', '0');
+    document.getElementById('glansArt').setAttribute('transform', 'translate(30 0)');
+    document.getElementById('spatialArcs').style.display = 'none';
+    var baseH = P.dildo.baseH || 81;
+    var baseTop = len - baseH;
+    var entryLocal = P.dildo.openY - P.dildo.restY;
+    /* artTop: highlight/veins/gloss extend up the shaft so the long segment
+       revealed on pull-out (mask rises to entryLocal-pullOut) is penis-shaped
+       with veins/gloss, not a plain stick. Masked out at rest/deep. */
+    var artTop = Math.max(60, entryLocal - (P.dildo.pullOut || 0) - 25);
+    /* penis-shaped shaft: narrow neck under the (hidden) glans, gentle
+       curve, fuller through the visible segment, flaring into the base */
+    var supineShaftD =
+      'M41,56 C39.5,' + (entryLocal * 0.55) + ' 38.5,' + entryLocal + ' 37,' + baseTop +
+      ' C35,' + (baseTop + 16) + ' 31,' + (baseTop + 30) + ' 30,' + (len - 18) +
+      ' L90,' + (len - 18) +
+      ' C89,' + (baseTop + 30) + ' 85,' + (baseTop + 16) + ' 83,' + baseTop +
+      ' C81.5,' + entryLocal + ' 80.5,' + (entryLocal * 0.55) + ' 79,56 C70,63 50,63 41,56 Z';
+    set('shaftPath', supineShaftD);
+    set('shaftClipPath', supineShaftD);
+    set('shaftHi',
+      'M47.5,' + artTop + ' C46.5,' + (entryLocal - 40) + ' 46,' + (entryLocal + 12) + ' 45.5,' + (baseTop - 8) + ' L45,' + (baseTop + 22) +
+      ' L53,' + (baseTop + 22) + ' C52.5,' + (baseTop - 6) + ' 52.5,' + (entryLocal + 10) + ' 53.5,' + (entryLocal - 40) + ' L54,' + artTop + ' Z');
+    set('shaftShadow',
+      'M71,' + artTop + ' C71.5,' + (entryLocal - 40) + ' 72,' + (entryLocal + 12) + ' 74,' + (baseTop - 6) + ' L76,' + (baseTop + 24) +
+      ' L84,' + (baseTop + 24) + ' C82,' + (baseTop - 4) + ' 80,' + (entryLocal + 10) + ' 78.5,' + (entryLocal - 40) + ' L78,' + artTop + ' Z');
+    set('shaftEdgeL',
+      'M40,' + artTop + ' C39,' + (entryLocal - 40) + ' 38,' + (entryLocal + 12) + ' 36.5,' + (baseTop - 4) + ' L34,' + (baseTop + 24) +
+      ' L40,' + (baseTop + 24) + ' C41,' + (baseTop - 2) + ' 42,' + (entryLocal + 10) + ' 42.5,' + (entryLocal - 40) + ' L43,' + artTop + ' Z');
+    set('veinPath', 'M65,' + (artTop + 6) + ' C68,' + (entryLocal - 70) + ' 62,' + (entryLocal - 30) + ' 66,' + (entryLocal - 4) + ' C63,' + (entryLocal + 8) + ' 69,' + (baseTop - 12) + ' 65,' + (baseTop + 18));
+    set('veinPath2', 'M64,' + (entryLocal - 62) + ' C58,' + (entryLocal - 34) + ' 53,' + (entryLocal - 12) + ' 51,' + (entryLocal + 6) + ' C52,' + (baseTop - 10) + ' 50,' + (baseTop + 2) + ' 50,' + (baseTop + 12));
+    set('veinPath3', 'M66,' + (baseTop - 18) + ' C72,' + (baseTop - 8) + ' 75,' + (baseTop + 2) + ' 75,' + (baseTop + 16));
+    set('glossStreak',
+      'M49.2,' + (artTop + 8) + ' C48.6,' + (entryLocal - 40) + ' 48.4,' + (entryLocal + 10) + ' 48.2,' + (baseTop - 6) + ' L48.4,' + (baseTop + 16) +
+      ' L50.4,' + (baseTop + 16) + ' C50.2,' + (baseTop - 6) + ' 50.4,' + (entryLocal + 8) + ' 50.8,' + (entryLocal - 40) + ' L51,' + (artTop + 10) + ' Z');
+    set('glossDash1', 'M49.9,' + (artTop + 26) + ' C49.6,' + (entryLocal - 66) + ' 49.6,' + (entryLocal - 30) + ' 49.9,' + (entryLocal - 8));
+    set('glossDash2', 'M49.6,' + (baseTop - 8) + ' C49.4,' + (baseTop + 2) + ' 49.6,' + (baseTop + 10) + ' 50,' + (baseTop + 18));
+    var sblush1 = document.getElementById('shaftBlush1');
+    var sblush2 = document.getElementById('shaftBlush2');
+    sblush1.setAttribute('cx', '58'); sblush1.setAttribute('cy', entryLocal - (P.dildo.pullOut || 0) / 2); sblush1.setAttribute('rx', '17');
+    sblush2.setAttribute('cx', '61'); sblush2.setAttribute('cy', baseTop + 12); sblush2.setAttribute('rx', '22');
+    /* contact shadow where the shaft meets the base ellipse */
+    set('baseShadow', 'M34,' + (baseTop + 4) + ' Q60,' + (baseTop + 18) + ' 86,' + (baseTop + 4) + ' L86,' + (baseTop + 30) + ' L34,' + (baseTop + 30) + ' Z');
+    /* wide flat base ellipse pressed low against her crotch, as drawn:
+       broad horizontal oval, flatter top, rounded bottom */
+    set('basePath',
+      'M34,' + (baseTop + 14) +
+      ' C22,' + (baseTop + 4) + ' 10,' + (baseTop + 10) + ' 8,' + (baseTop + baseH * 0.42) +
+      ' C6,' + (baseTop + baseH * 0.72) + ' 22,' + (len - 6) + ' 60,' + (len - 1) +
+      ' C98,' + (len - 6) + ' 114,' + (baseTop + baseH * 0.72) + ' 112,' + (baseTop + baseH * 0.42) +
+      ' C110,' + (baseTop + 10) + ' 98,' + (baseTop + 4) + ' 86,' + (baseTop + 14) +
+      ' Q60,' + (baseTop + 22) + ' 34,' + (baseTop + 14) + ' Z');
+    document.getElementById('basePath').setAttribute('fill', 'url(#supineBaseGrad)');
+    document.getElementById('baseHi').setAttribute('opacity', '0.32');
+    document.getElementById('baseRim').setAttribute('opacity', '0.22');
+    set('baseHi', 'M22,' + (baseTop + baseH * 0.4) + ' Q60,' + (baseTop + baseH * 0.55) + ' 98,' + (baseTop + baseH * 0.4));
+    set('baseRim', 'M18,' + (len - 14) + ' Q60,' + (len + 1) + ' 102,' + (len - 14));
+    return;
+  }
+  if (P.dildo.spatial) {
+    /* Cowgirl per the user's annotated drawing: the dildo is mostly INSIDE
+       her. The internal part (projecting onto her pubic/lower-abdomen area)
+       is fully occluded by the entry mask and never drawn over her belly.
+       Only a SHORT external stub shows below her crotch: shaft ~42 fig px
+       wide centred on her midline, visible from the opening (local y=75 at
+       rest) down to the base top (local y=len-39), i.e. ~54 fig px at rest;
+       the rounded elliptical base (~104 wide) sits low between her hands
+       on the viewer's abdomen (fig y ~835-874). She squats down the fixed
+       shaft, so deep squat leaves only ~10px of stub. */
+    dildoEl.setAttribute('viewBox', '0 0 120 ' + len);
+    mask.setAttribute('width', '120'); maskRect.setAttribute('width', '120');
+    var grad = document.getElementById('shaftGrad');
+    grad.setAttribute('x1', '0'); grad.setAttribute('y1', '0');
+    grad.setAttribute('x2', '1'); grad.setAttribute('y2', '0');
+    document.getElementById('spatialArcs').style.display = 'none';
+    document.getElementById('glansArt').setAttribute('transform', 'translate(30 0)');
+    var drawnShaftD =
+      'M39,56 C37.5,80 37,105 38,' + (len - 34) +
+      ' L82,' + (len - 34) +
+      ' C83,105 82.5,80 81,56 C72,63 48,63 39,56 Z';
+    set('shaftPath', drawnShaftD);
+    set('shaftClipPath', drawnShaftD);
+    set('shaftHi',
+      'M46,70 C45,92 45,112 46,' + (len - 40) +
+      ' L52,' + (len - 40) + ' C51,110 51,90 52,70 Z');
+    set('shaftShadow',
+      'M72,70 C73,94 73,114 72,' + (len - 40) +
+      ' L80,' + (len - 40) + ' C81,112 81,90 80,70 Z');
+    set('shaftEdgeL',
+      'M39,70 C38,94 38,114 39,' + (len - 40) +
+      ' L43,' + (len - 40) + ' C42,112 42,90 43,70 Z');
+    set('veinPath', 'M66,76 C62,94 68,108 63,' + (len - 44));
+    set('veinPath2', 'M63,92 C57,100 53,108 51,118');
+    set('veinPath3', 'M64,108 C69,114 72,120 73,' + (len - 42));
+    set('glossStreak',
+      'M48.5,74 C47.8,94 47.8,112 48.5,' + (len - 44) +
+      ' L50.6,' + (len - 44) + ' C50,110 50,92 50.7,74 Z');
+    set('glossDash1', 'M49.5,84 C49.2,94 49.2,104 49.6,114');
+    set('glossDash2', 'M49.8,116 C49.6,122 49.8,128 50.2,' + (len - 40));
+    var blush1 = document.getElementById('shaftBlush1');
+    var blush2 = document.getElementById('shaftBlush2');
+    blush1.setAttribute('cx', '58'); blush1.setAttribute('cy', len * 0.55); blush1.setAttribute('rx', '16');
+    blush2.setAttribute('cx', '54'); blush2.setAttribute('cy', len * 0.78); blush2.setAttribute('rx', '18');
+    set('baseShadow', 'M38,' + (len - 38) + ' Q60,' + (len - 29) + ' 82,' + (len - 38) + ' L82,' + (len - 24) + ' L38,' + (len - 24) + ' Z');
+    /* rounded elliptical base between her hands, ~104 fig px wide */
+    set('basePath',
+      'M38,' + (len - 34) + ' C24,' + (len - 39) + ' 10,' + (len - 35) + ' 8,' + (len - 24) +
+      ' C6,' + (len - 12) + ' 20,' + (len - 2) + ' 60,' + (len - 0.5) +
+      ' C100,' + (len - 2) + ' 114,' + (len - 12) + ' 112,' + (len - 24) +
+      ' C110,' + (len - 35) + ' 96,' + (len - 39) + ' 82,' + (len - 34) +
+      ' Q60,' + (len - 26) + ' 38,' + (len - 34) + ' Z');
+    document.getElementById('basePath').setAttribute('fill', 'url(#baseGrad)');
+    document.getElementById('baseHi').setAttribute('opacity', '0.65');
+    document.getElementById('baseRim').setAttribute('opacity', '0.4');
+    set('baseHi', 'M18,' + (len - 22) + ' Q60,' + (len - 13) + ' 102,' + (len - 22));
+    set('baseRim', 'M12,' + (len - 10) + ' Q60,' + (len + 0.5) + ' 108,' + (len - 10));
+    return;
+  }
+  dildoEl.setAttribute('viewBox', '0 0 60 ' + len);
+  mask.setAttribute('width', '60'); maskRect.setAttribute('width', '60');
+  var frontalGrad = document.getElementById('shaftGrad');
+  frontalGrad.setAttribute('x1', '0'); frontalGrad.setAttribute('y1', '0');
+  frontalGrad.setAttribute('x2', '1'); frontalGrad.setAttribute('y2', '0');
+  document.getElementById('spatialArcs').style.display = 'none';
+  document.getElementById('glansArt').removeAttribute('transform');
+  var frontalBlush1 = document.getElementById('shaftBlush1');
+  var frontalBlush2 = document.getElementById('shaftBlush2');
+  frontalBlush1.setAttribute('cx', '31'); frontalBlush1.setAttribute('rx', '17');
+  frontalBlush2.setAttribute('cx', '29'); frontalBlush2.setAttribute('rx', '15');
+  /* shaft silhouette: narrow neck (x11..49) under the glans, soft swell
+     (x8.5..51.5) through the middle, easing in toward the base. Max
+     half-width stays ~21.5 fig px so the labia grip is unchanged. */
+  var shaftD =
+    'M11,56 C9,' + (len * 0.3) + ' 8.5,' + (len * 0.55) + ' 9.5,' + (len * 0.8) +
+    ' C10,' + (len - 30) + ' 10.5,' + (len - 18) + ' 12,' + (len - 12) +
+    ' L48,' + (len - 12) +
+    ' C49.5,' + (len - 18) + ' 50,' + (len - 30) + ' 50.5,' + (len * 0.8) +
+    ' C51.5,' + (len * 0.55) + ' 51,' + (len * 0.3) + ' 49,56 C42,63 18,63 11,56 Z';
+  set('shaftPath', shaftD);
+  set('shaftClipPath', shaftD);
+  set('shaftHi',
+    'M16.5,74 C15,' + (len * 0.4) + ' 15.5,' + (len * 0.72) + ' 17,' + (len - 30) +
+    ' L23.5,' + (len - 30) + ' C22,' + (len * 0.7) + ' 21.5,' + (len * 0.4) + ' 23,74 Z');
+  set('shaftShadow',
+    'M42,74 C43.5,' + (len * 0.4) + ' 43.5,' + (len * 0.72) + ' 42.5,' + (len - 26) +
+    ' L50,' + (len - 26) + ' C51,' + (len * 0.7) + ' 50.5,' + (len * 0.4) + ' 48.5,74 Z');
+  set('shaftEdgeL',
+    'M11,74 C9.5,' + (len * 0.4) + ' 9.5,' + (len * 0.72) + ' 11,' + (len - 26) +
+    ' L15,' + (len - 26) + ' C13.5,' + (len * 0.7) + ' 13.5,' + (len * 0.4) + ' 14.5,74 Z');
+  /* veins: main dorsal vein wandering right of centre, two branches */
+  set('veinPath',
+    'M37,86 C33,' + (len * 0.3) + ' 41,' + (len * 0.44) + ' 36.5,' + (len * 0.6) +
+    ' C33.5,' + (len * 0.72) + ' 38,' + (len * 0.84) + ' 36,' + (len - 34));
+  set('veinPath2',
+    'M36,' + (len * 0.42) + ' C30,' + (len * 0.5) + ' 24,' + (len * 0.56) + ' 21,' + (len * 0.68));
+  set('veinPath3',
+    'M37,' + (len * 0.62) + ' C42,' + (len * 0.7) + ' 45,' + (len * 0.78) + ' 44,' + (len * 0.9));
+  /* moisture gloss streak down the highlight side */
+  set('glossStreak',
+    'M19.5,80 C18.5,' + (len * 0.38) + ' 18.8,' + (len * 0.68) + ' 20,' + (len - 36) +
+    ' L22.2,' + (len - 36) + ' C21.2,' + (len * 0.66) + ' 21,' + (len * 0.38) + ' 21.8,80 Z');
+  set('glossDash1', 'M20.6,' + (len * 0.3) + ' C20.2,' + (len * 0.38) + ' 20.2,' + (len * 0.46) + ' 20.8,' + (len * 0.54));
+  set('glossDash2', 'M20.8,' + (len * 0.66) + ' C20.5,' + (len * 0.72) + ' 20.6,' + (len * 0.78) + ' 21.2,' + (len * 0.84));
+  document.getElementById('shaftBlush1').setAttribute('cy', len * 0.42);
+  document.getElementById('shaftBlush2').setAttribute('cy', len * 0.76);
+  set('baseShadow',
+    'M11,' + (len - 26) + ' Q30,' + (len - 17) + ' 49,' + (len - 26) +
+    ' L49,' + (len - 12) + ' L11,' + (len - 12) + ' Z');
+  /* rounded flared base: shaft roots widen into a smooth oval foot */
+  set('basePath',
+    'M11,' + (len - 20) + ' C7,' + (len - 15) + ' 5.5,' + (len - 10) + ' 7,' + (len - 6) +
+    ' C10,' + (len - 1.8) + ' 19,' + (len - 0.5) + ' 30,' + (len - 0.5) +
+    ' C41,' + (len - 0.5) + ' 50,' + (len - 1.8) + ' 53,' + (len - 6) +
+    ' C54.5,' + (len - 10) + ' 53,' + (len - 15) + ' 49,' + (len - 20) +
+    ' Q30,' + (len - 12) + ' 11,' + (len - 20) + ' Z');
+  set('baseHi', 'M14,' + (len - 13) + ' Q30,' + (len - 7.5) + ' 46,' + (len - 13));
+  set('baseRim', 'M10,' + (len - 4.5) + ' Q30,' + (len + 0.5) + ' 50,' + (len - 4.5));
+}
+function placeDildo() {
+  layoutDildo();
+  var dildoW = P.dildo.w || DILDO_W;
+  var left = figToStage(DILDO_OPEN_X() - dildoW / 2, DILDO_TIP_REST_Y());
+  dildoEl.style.left = left[0] + 'px';
+  dildoEl.style.top = left[1] + 'px';
+  dildoEl.style.width = (dildoW * view.scale) + 'px';
+  dildoEl.style.height = (dildoLen() * view.scale) + 'px';
+  placeLabia();
+}
+/* opening cover: skin patch above the dildo, centred on the opening
+   (503, 720+hipsTy); 100x120 fig px base, scaled by hipsScale and by the
+   opening expansion (openSx/openSy) so the slit widens around the shaft. */
+function placeOpeningCover(hipsTy, hipsScale, openSx, openSy) {
+  var w = 100 * hipsScale * openSx, h = 120 * hipsScale * openSy;
+  var c = figToStage(DILDO_OPEN_X(), DILDO_OPEN_Y() + hipsTy);
+  openingCoverEl.style.left = (c[0] - w * view.scale / 2) + 'px';
+  openingCoverEl.style.top = (c[1] - h * view.scale / 2) + 'px';
+  openingCoverEl.style.width = (w * view.scale) + 'px';
+  openingCoverEl.style.height = (h * view.scale) + 'px';
+}
+/* labia: skin front layer at the opening, centred on (503, 720+hipsTy);
+   120x60 fig px so viewBox units = figure px; the two lip ellipses spread
+   apart with insertion (see the per-frame update in applyPose). */
+function placeLabia() {
+  var L = P.labiaCfg;
+  labiaEl.setAttribute('viewBox', L.vb);
+  var c = figToStage(DILDO_OPEN_X(), DILDO_OPEN_Y() + L.dy);
+  labiaEl.style.left = (c[0] - L.w / 2 * view.scale) + 'px';
+  labiaEl.style.top = (c[1] - L.h / 2 * view.scale) + 'px';
+  labiaEl.style.width = (L.w * view.scale) + 'px';
+  labiaEl.style.height = (L.h * view.scale) + 'px';
+  if (cowgirlFarLipEl) {
+    cowgirlFarLipEl.style.display = L.cowgirlSpatial ? '' : 'none';
+    cowgirlFarLipEl.style.left = labiaEl.style.left;
+    cowgirlFarLipEl.style.top = labiaEl.style.top;
+    cowgirlFarLipEl.style.width = labiaEl.style.width;
+    cowgirlFarLipEl.style.height = labiaEl.style.height;
+  }
+}
+function placeOverlays() {
+  var b = figToStage(P.blush[0], P.blush[1]);   /* face centre */
+  blushEl.style.left = b[0] + 'px'; blushEl.style.top = b[1] + 'px';
+  var p = figToStage(P.pulse[0], P.pulse[1]);   /* pelvis contact point */
+  pulseEl.style.left = p[0] + 'px'; pulseEl.style.top = p[1] + 'px';
+}
+window.addEventListener('resize', resize);
+
+/* ================= single mesh + skinning ================= */
+/* Mesh: 32x32 grid over the full 1024 canvas; vertices stored as base
+   figure coords + uv (uv = position/1024, texture is the full keyed image). */
+var mesh = (function buildMesh() {
+  var cols = SINGLE.cols, rows = SINGLE.rows;
+  var nv = (cols + 1) * (rows + 1);
+  var base = new Float32Array(nv * 2);
+  var uv = new Float32Array(nv * 2);
+  var idx = [];
+  var n = 0;
+  for (var iy = 0; iy <= rows; iy++) {
+    for (var ix = 0; ix <= cols; ix++) {
+      var u = ix / cols, v = iy / rows;
+      base[n * 2] = u * 1024; base[n * 2 + 1] = v * 1024;
+      uv[n * 2] = u; uv[n * 2 + 1] = v;
+      n++;
+    }
+  }
+  for (var j = 0; j < rows; j++) {
+    for (var i = 0; i < cols; i++) {
+      var a = j * (cols + 1) + i, b = a + 1, c = a + cols + 1, d = c + 1;
+      idx.push(a, b, c, b, d, c);
+    }
+  }
+  var vbo = gl.createBuffer();
+  var ibo = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+  return {
+    cols: cols, rows: rows, nv: nv, base: base, uv: uv, idxCount: idx.length,
+    pos: new Float32Array(nv * 2), vbo: vbo, ibo: ibo, tex: null, uvbo: null,
+    W: computeWeights(base, nv)
+  };
+})();
+
+/* Per-vertex skinning weights (10 bones, sum to 1). Computed once from the
+   base positions. Rules:
+   - legs: distance to the limb segment (hip->knee, knee->ankle), smooth
+     falloff 70->150px; feet: distance to the ankle point, 50->120px.
+   - trunk: distance to the spine segment (512,300)->(512,700), 180->320px,
+     split into torsoUp / torsoLow / hips by y bands (480-560, 580-640).
+   - head: ellipse around the hair+face (centre (512,168), rx 380, ry 170);
+     the head mask also suppresses leg/trunk weights inside the hair, so the
+     hair tips never swing with the thigh (they sit above the thigh in z).
+   - weights are normalised per vertex, so the mesh bends continuously at
+     every joint — a knee bend is a smooth lattice bend, never a hinge. */
+function segD(x, y, s) { return distSeg(x, y, s[0][0], s[0][1], s[1][0], s[1][1]); }
+function computeWeights(base, nv) {
+  var w_ = P.w, b = w_.bands;
+  var W = new Float32Array(nv * 11);
+  for (var n = 0; n < nv; n++) {
+    var x = base[n * 2], y = base[n * 2 + 1];
+    var he = w_.headEllipse;
+    var ndH = Math.sqrt(Math.pow((x - he[0]) / he[2], 2) + Math.pow((y - he[1]) / he[3], 2));
+    var headMask = 1 - sstep(0.75, 1.05, ndH);
+    var wHead = 2 * (1 - sstep(0.7, 1.15, ndH));
+    var wThighL = falloff(segD(x, y, w_.thighSeg[0]), 70, 150) * (1 - headMask);
+    var wThighR = falloff(segD(x, y, w_.thighSeg[1]), 70, 150) * (1 - headMask);
+    var wShinL = falloff(segD(x, y, w_.shinSeg[0]), 70, 150) * (1 - headMask);
+    var wShinR = falloff(segD(x, y, w_.shinSeg[1]), 70, 150) * (1 - headMask);
+    var wFootL = falloff(Math.hypot(x - w_.footPt[0][0], y - w_.footPt[0][1]), 50, 120);
+    var wFootR = falloff(Math.hypot(x - w_.footPt[1][0], y - w_.footPt[1][1]), 50, 120);
+    var wTrunk = falloff(segD(x, y, w_.trunkSeg), 180, 320) * (1 - headMask * 0.9);
+    var fUp = 1 - sstep(b[0], b[1], y);
+    var fLow = sstep(b[2], b[3], y) * (1 - sstep(b[4], b[5], y));
+    var fHips = sstep(b[4], b[5], y);
+    var wStatic = 0;
+    if (w_.static) {
+      for (var si = 0; si < w_.static.length; si++) {
+        var sb = w_.static[si];
+        wStatic = Math.max(wStatic, 3 * (1 - sstep(0, sb[4], distBox(x, y, sb[0], sb[1], sb[2], sb[3]))));
+      }
+    }
+    var w = [wHead, wTrunk * fUp, wTrunk * fLow, wTrunk * fHips,
+             wThighL, wThighR, wShinL, wShinR, wFootL, wFootR, wStatic];
+    var sum = 0, k;
+    for (k = 0; k < 11; k++) sum += w[k];
+    if (sum < 1e-6) { w[3] = 1; sum = 1; } /* transparent corners: default to hips */
+    for (k = 0; k < 11; k++) W[n * 11 + k] = w[k] / sum;
+  }
+  return W;
+}
+function recomputeWeights() { mesh.W = computeWeights(mesh.base, mesh.nv); }
+
+/* Bone transform: rotate around pivot by rot, uniform scale, translate.
+   (Same math as v6's deformPart rigid step, applied per bone.) */
+function boneApply(b, bx, by) {
+  var c = Math.cos(b.rot), s = Math.sin(b.rot);
+  var dx = bx - b.pivot[0], dy = by - b.pivot[1];
+  return [
+    b.pivot[0] + (dx * c - dy * s) * b.scale + b.tx,
+    b.pivot[1] + (dx * s + dy * c) * b.scale + b.ty
+  ];
+}
+
+/* Local FFD displacement fields (the v6 per-part lattices, re-expressed as
+   smooth fields over the single mesh — same formulas, windowed):
+   - breasts: pendulum tip displacement, strongest at the bottom of each
+     breast, anchored at the top (v6 breastLattice: weight (j/3)^1.5).
+   - hips squash: scale-like displacement around the pelvis (v6 hipsLattice).
+   - breathing: vertical expansion over the torso (v6 torsoLattice).
+   - eyes: local vertical squeeze around each eye pivot (v6 eyeSq).
+   - mouth: local scale around the mouth pivot (v6 mouthSx/mouthSy).
+   - opening: local scale around the opening centre (v6 f_opening sx/sy,
+     minus the hips scale which the hips bone already applies). */
+function fieldDisp(x, y, F) {
+  var f = P.f;
+  var dx = 0, dy = 0;
+  var gL = Math.exp(-(Math.pow(x - f.breast[0][0], 2) + Math.pow(y - f.breast[0][1], 2)) / f.breastSigma2) * sstep(f.breastGate[0], f.breastGate[1], y);
+  var gR = Math.exp(-(Math.pow(x - f.breast[1][0], 2) + Math.pow(y - f.breast[1][1], 2)) / f.breastSigma2) * sstep(f.breastGate[0], f.breastGate[1], y);
+  dx += F.tipDispL[0] * gL + F.tipDispR[0] * gR;
+  dy += (F.tipDispL[1] - F.squash * 2) * gL + (F.tipDispR[1] - F.squash * 2) * gR;
+  var hb = f.hipsBox, hc = f.hipsCentre;
+  var hw = 1 - sstep(40, 90, distBox(x, y, hb[0], hb[1], hb[2], hb[3]));
+  dx += F.squash * (x - hc[0]) * 0.06 * hw;
+  dy += -F.squash * (y - hc[1]) * 0.10 * hw;
+  var tb = f.torsoBox;
+  var bw = 1 - sstep(0, 40, distBox(x, y, tb[0], tb[1], tb[2], tb[3]));
+  var u = clamp((x - tb[0]) / (tb[2] - tb[0]), 0, 1), v = clamp((y - tb[1]) / (tb[3] - tb[1]), 0, 1);
+  dy += F.breath * 2.5 * Math.sin(Math.PI * u) * v * (y <= f.torsoMidY ? 1 : 0.7) * bw;
+  var eL = Math.exp(-(Math.pow(x - f.eye[0][0], 2) + Math.pow(y - f.eye[0][1], 2)) / 2025);
+  var eR = Math.exp(-(Math.pow(x - f.eye[1][0], 2) + Math.pow(y - f.eye[1][1], 2)) / 2025);
+  dy += (F.eyeSq - 1) * (y - f.eye[0][1]) * eL + (F.eyeSq - 1) * (y - f.eye[1][1]) * eR;
+  var m = Math.exp(-(Math.pow(x - f.mouth[0], 2) + Math.pow(y - f.mouth[1], 2)) / 2500);
+  dx += (F.mouthSx - 1) * (x - f.mouth[0]) * m;
+  dy += (F.mouthSy - 1) * (y - f.mouth[1]) * m;
+  var o = Math.exp(-(Math.pow(x - f.opening[0], 2) + Math.pow(y - f.opening[1], 2)) / 4900);
+  dx += (F.openSx - 1) * (x - f.opening[0]) * o;
+  dy += (F.openSy - 1) * (y - f.opening[1]) * o;
+  return [dx, dy];
+}
+
+/* Deform the single mesh: linear-blend skinning over the 10 bones, then
+   the local FFD fields. One draw call. */
+function deformSingle(bones, F) {
+  for (var n = 0; n < mesh.nv; n++) {
+    var bx = mesh.base[n * 2], by = mesh.base[n * 2 + 1];
+    var px = 0, py = 0;
+    for (var k = 0; k < 11; k++) {
+      var w = mesh.W[n * 11 + k];
+      if (w > 0) {
+        var t = boneApply(bones[k], bx, by);
+        px += w * t[0]; py += w * t[1];
+      }
+    }
+    var f = fieldDisp(bx, by, F);
+    mesh.pos[n * 2] = px + f[0];
+    mesh.pos[n * 2 + 1] = py + f[1];
+  }
+}
+function drawMesh() {
+  gl.bindTexture(gl.TEXTURE_2D, mesh.tex);
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, mesh.pos, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+  if (!mesh.uvbo) {
+    mesh.uvbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.uvbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.uv, gl.STATIC_DRAW);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.uvbo);
+  gl.enableVertexAttribArray(aUv);
+  gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
+  gl.drawElements(gl.TRIANGLES, mesh.idxCount, gl.UNSIGNED_SHORT, 0);
+}
+function renderAll() {
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  if (mesh.tex) drawMesh();
+}
+
+/* ================= texture loading with retry (both poses preloaded) ================= */
+var settled = 0, failed = [];
+var texMap = {};
+var TEX_TOTAL = 5;
+function refreshLoader() {
+  loadText.textContent = failed.length
+    ? '单层网格加载失败（已自动重试一次）'
+    : '单层网格加载中… ' + settled + ' / ' + TEX_TOTAL;
+  loadBar.style.width = (settled * 100 / TEX_TOTAL) + '%';
+  btnRetry.style.display = failed.length ? '' : 'none';
+  if (settled >= TEX_TOTAL && !failed.length) loader.classList.add('done');
+}
+function loadFigureFor(poseName) {
+  var file = POSES[poseName].file;
+  var img = new Image();
+  var retried = false, done = false;
+  function ok() {
+    if (done) return; done = true; settled++;
+    var tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); /* v=0 is image top row */
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    texMap[poseName] = tex;
+    if (poseName === currentPose) mesh.tex = tex;
+    refreshLoader();
+  }
+  function bad() {
+    if (!retried) { retried = true; img.src = file.split('?')[0] + '?r=' + Date.now(); }
+    else if (!done) { done = true; settled++; failed.push(poseName); refreshLoader(); }
+  }
+  img.addEventListener('load', ok);
+  img.addEventListener('error', bad);
+  img.src = file;
+}
+loadFigureFor('supine');
+loadFigureFor('fullbody');
+loadFigureFor('cowgirl');
+loadFigureFor('cowgirl2');
+loadFigureFor('cowgirl3');
+btnRetry.addEventListener('click', function () {
+  var again = failed; failed = []; settled -= again.length;
+  again.forEach(function (name) { loadFigureFor(name); });
+  loader.classList.remove('done');
+  refreshLoader();
+});
+refreshLoader();
+resize();
+
+/* ================= state & physics ================= */
+var state = {
+  playing: true, bpm: 60, depth: 0.6, sprint: false, auto: false,
+  arousal: 0, climax: false, climaxT: 0, cool: 0
+};
+/* manual drag state (v6 object shape — the harness drives it directly) */
+var manual = { active: false, e: 0, lastY: 0, hit: false, lastDragT: 0 };
+/* tick globals (v6 shape) */
+var phase = 0.126, ePrev = 0.7, eVelPrev = 0, breathPh = 0; /* supine default rest e=0.7: inserted, mid/deep side */
+var lastHipsTx = 0, prevHipVel = 0;
+var lastBreastTipL = [430, 211], lastBreastTipR = [590, 211];
+var pulseUntil = 0, shakeUntil = 0;
+var springs = {
+  thighL: { v: 0, x: 0 }, thighR: { v: 0, x: 0 },
+  shinL: { v: 0, x: 0 }, shinR: { v: 0, x: 0 },
+  footL: { v: 0, x: 0 }, footR: { v: 0, x: 0 },
+  breastL: { v: 0, x: 0 }, breastR: { v: 0, x: 0 },
+  torso: { v: 0, x: 0 }, head: { v: 0, x: 0 }
+};
+function spring(s, target, dt, k, d) {
+  var a = -k * (s.x - target) - d * s.v;
+  s.v += a * dt; s.x += s.v * dt;
+  return s.x;
+}
+var pendulum = {
+  L: { angle: 0, vel: 0, len: 56 },
+  R: { angle: 0, vel: 0, len: 56 },
+  base: [ [430, 265], [590, 265] ]
+};
+function pendStep(p, drive, dt, stiff) {
+  var g = 320, damp = 1.1, k = stiff * g / p.len;
+  var acc = -k * p.angle - damp * p.vel + drive;
+  p.vel += acc * dt; p.angle += p.vel * dt;
+}
+function rotPt(p, o, ang) {
+  var c = Math.cos(ang), s = Math.sin(ang);
+  var dx = p[0] - o[0], dy = p[1] - o[1];
+  return [o[0] + dx * c - dy * s, o[1] + dx * s + dy * c];
+}
+function dbgUpdate(e, d) {
+  var now = performance.now();
+  var out = {
+    e: +e.toFixed(3), bpm: state.bpm, depth: state.depth, playing: state.playing,
+    manual: manual.active, arousal: +state.arousal.toFixed(1),
+    climax: state.climax, cool: +state.cool.toFixed(2),
+    meshMode: 'single', parts: 1, meshCols: SINGLE.cols, meshRows: SINGLE.rows,
+    pose: currentPose, dildoZ: dildoEl.style.zIndex || 5,
+    blush: +blushEl.style.opacity, pulse: +pulseEl.style.opacity,
+    stageShake: +(stage.style.transform.replace(/[^0-9.-]/g, '') || 0),
+    status: statusEl.textContent
+  };
+  Object.keys(d).forEach(function (k) { out[k] = d[k]; });
+  window.__dbg = out;
+  window.__dbgTs = now;
+  return out;
+}
+var dbg = {};
+
+/* ================= pose: same FK chain as v6, one mesh =================
+   Bones are computed from the same thrust/FK/physics as v6:
+   hips driver (scale + translate down + rock), thigh/shin/foot FK chain
+   (knee bend via lattice blend, NOT a hinge), breast pendulums as local
+   lattice bulges with spring lag, head tilt, breathing, blush, tremor,
+   climax spasm + leg shudder + afterglow. The skinning weights blend the
+   bones, so the mesh bends continuously — no part ever separates. */
+function applyPose(e, dt, hipAccel, legShake) {
+  legShake = legShake || 0;
+  /* --- hips driver --- */
+  var amp = 46 * state.depth;
+  var hipsScale = 1 + (P.hipsScaleK || 0.06) * e;
+  /* cowgirl: dildo is FIXED in screen space; SHE squats down onto it.
+     Squat travel (30+24*depth)px at e=1: depth 0.6 -> ~44px lower,
+     tipInside 75 -> ~119 purely from her body moving down the shaft. */
+  var hipsTy = P.fixedDildo ? (30 + 24 * state.depth) * e * (P.squatK || 1) : amp * P.hipsAmp * e;
+  var hipsTx = 0;
+  var hipsRot = 1.5 * e * DEG;
+  var openIns = e * state.depth;
+  var openSx = 1 + 0.6 * openIns, openSy = 1 + 0.3 * openIns;
+  var squash = ease(e) * 0.10;
+  var tremor = state.playing ? clamp((state.arousal - 65) / 35, 0, 1) : 0;
+  var trX = tremor * Math.sin(performance.now() / 47);
+  var trY = tremor * Math.cos(performance.now() / 53);
+  /* --- FK chain --- */
+  var thL = springs.thighL.x, thR = springs.thighR.x;
+  var shL = springs.shinL.x, shR = springs.shinR.x;
+  var ftL = springs.footL.x, ftR = springs.footR.x;
+  var thRotL, thRotR;
+  if (legShake) {
+    thRotL = (2.0 + legShake) * DEG; thRotR = (-2.0 - legShake) * DEG;
+    shL = (2.0 + legShake) * 0.5; shR = (-2.0 - legShake) * 0.5;
+    ftL = legShake * 1.8; ftR = -legShake * 1.8;
+  } else if (P.fk === 'cowgirl') {
+    /* riding: hips sink/rise vertically; knees stay out, feet planted */
+    thRotL = (3.0 * e + thL) * DEG; thRotR = (-3.0 * e + thR) * DEG;
+    shL = springs.shinL.x; shR = springs.shinR.x;
+    ftL = springs.footL.x; ftR = springs.footR.x;
+  } else {
+    thRotL = (2.0 * e + thL) * DEG; thRotR = (-2.0 * e + thR) * DEG;
+    shL = springs.shinL.x; shR = springs.shinR.x;
+    ftL = springs.footL.x; ftR = springs.footR.x;
+  }
+  var hipT = [hipsTx, hipsTy];
+  var hipL = P.pivots[4], hipR = P.pivots[5];
+  var kneeBL = P.pivots[6], kneeBR = P.pivots[7];
+  var ankBL = P.pivots[8], ankBR = P.pivots[9];
+  var kneeL = rotPt(kneeBL, hipL, thRotL), kneeR = rotPt(kneeBR, hipR, thRotR);
+  var kneeFollow = P.fk === 'cowgirl' ? 0.22 : 0.9;
+  var kneeTL = [kneeL[0] + hipT[0] * kneeFollow - kneeBL[0], kneeL[1] + hipT[1] * kneeFollow - kneeBL[1]];
+  var kneeTR = [kneeR[0] + hipT[0] * kneeFollow - kneeBR[0], kneeR[1] + hipT[1] * kneeFollow - kneeBR[1]];
+  var ankL = rotPt(ankBL, kneeBL, shL * DEG);
+  var ankR = rotPt(ankBR, kneeBR, shR * DEG);
+  var ankFollow = P.fk === 'cowgirl' ? 0.25 : 1;
+  var ankTL = [ankL[0] + kneeTL[0] * ankFollow - ankBL[0], ankL[1] + kneeTL[1] * ankFollow - ankBL[1]];
+  var ankTR = [ankR[0] + kneeTR[0] * ankFollow - ankBR[0], ankR[1] + kneeTR[1] * ankFollow - ankBR[1]];
+  var thighScale = legShake ? 1.06 : 1;
+  var torsoTx = spring(springs.torso, -3.5 * e, dt, 180, 12);
+  var headDx = spring(springs.head, 2.5 * e, dt, 140, 11);
+  var headR = 1.5 * e * DEG;
+  var hipsDrv = clamp(-hipAccel * 0.002, -0.5, 0.5);
+  /* --- breasts: two independent pendulum chains (skill Phase 2) --- */
+  pendStep(pendulum.L, 0.22 + hipsDrv * 2.0, dt, 1.0);
+  pendStep(pendulum.R, 0.22 + hipsDrv * 2.0, dt, 1.0);
+  var tipDispL = [Math.sin(pendulum.L.angle) * pendulum.L.len * 0.4 + trX,
+                  Math.sin(pendulum.L.angle) * pendulum.L.len * 0.5 - (1 - Math.cos(pendulum.L.angle)) * pendulum.L.len * 0.3];
+  var tipDispR = [Math.sin(pendulum.R.angle) * pendulum.R.len * 0.4 + trX,
+                  Math.sin(pendulum.R.angle) * pendulum.R.len * 0.5 - (1 - Math.cos(pendulum.R.angle)) * pendulum.R.len * 0.3];
+  lastHipsTx = hipsTy;
+  lastBreastTipL = [P.f.breastTip[0][0] + tipDispL[0], P.f.breastTip[0][1] + tipDispL[1]];
+  lastBreastTipR = [P.f.breastTip[1][0] + tipDispR[0], P.f.breastTip[1][1] + tipDispR[1]];
+  var eyeSq = 1 - 0.45 * ease(e), mouthSy = 1 + 0.5 * ease(e), mouthSx = 1 + 0.2 * ease(e);
+  var breath = 0.5 + 0.5 * Math.sin(breathPh * Math.PI * 2);
+  /* --- bones (linear-blend skinning) --- */
+  var bones = [
+    { pivot: P.pivots[0], tx: headDx + trX * 1.2, ty: hipsTy * P.headFollow + trY, rot: headR, scale: 1 },
+    { pivot: P.pivots[1], tx: torsoTx + trX, ty: hipsTy * P.torsoUpFollow + trY, rot: -0.8 * e * DEG, scale: 1 },
+    { pivot: P.pivots[2], tx: torsoTx * 0.7 + hipsTx * 0.6, ty: hipsTy * P.torsoLowFollow + trY, rot: -0.4 * e * DEG, scale: 1 },
+    { pivot: P.pivots[3], tx: hipsTx, ty: hipsTy, rot: hipsRot, scale: hipsScale },
+    { pivot: P.pivots[4], tx: hipsTx * 0.9, ty: hipsTy * (P.fk === 'cowgirl' ? 0.5 : 0.9), rot: thRotL, scale: thighScale },
+    { pivot: P.pivots[5], tx: hipsTx * 0.9, ty: hipsTy * (P.fk === 'cowgirl' ? 0.5 : 0.9), rot: thRotR, scale: thighScale },
+    { pivot: P.pivots[6], tx: kneeTL[0], ty: kneeTL[1], rot: shL * DEG, scale: 1 },
+    { pivot: P.pivots[7], tx: kneeTR[0], ty: kneeTR[1], rot: shR * DEG, scale: 1 },
+    { pivot: P.pivots[8], tx: ankTL[0], ty: ankTL[1], rot: ftL * DEG, scale: 1 },
+    { pivot: P.pivots[9], tx: ankTR[0], ty: ankTR[1], rot: ftR * DEG, scale: 1 },
+    { pivot: [512, 512], tx: 0, ty: 0, rot: 0, scale: 1 } /* static: viewer chest + planted feet/fingertips */
+  ];
+  var F = {
+    tipDispL: tipDispL, tipDispR: tipDispR, squash: squash,
+    breath: breath, eyeSq: eyeSq, mouthSx: mouthSx, mouthSy: mouthSy,
+    openSx: openSx, openSy: openSy
+  };
+  deformSingle(bones, F);
+  /* --- dildo: v6 真插入（尖端锚定穴口、插进体内、随插入缩短），
+       v8 默认已插入：静止尖端 y=690（穴口中心上方约 30px） ---
+       tipUp = 从静止尖端 (DILDO_OPEN_X, DILDO_TIP_REST_Y) 到最深尖端
+       (DILDO_OPEN_X, DILDO_OPEN_Y + hipsTy - DILDO_TIP_DEEP_ABOVE)
+       的直线行程；e=1 时尖端在穴口中心上方 40px、藏在覆盖层后；
+       scaleY = max(0.15, 1 - e*(0.35+0.35*depth)) —— 深度 0.6 时 1->0.44、
+       深度 1.0 时 1->0.30，底座上抬、露在外面的杆身明显变短；
+       假阳具的 tip 在 SVG 顶边（CSS transform-origin 50% 0），
+       顶部固定、缩放只让底部（底座）上抬。 */
+  var cleftX = DILDO_OPEN_X(), cleftY = DILDO_OPEN_Y() + hipsTy;
+  /* cowgirl: tipUp=0, scaleY=1 — the dildo never moves or shortens;
+     insertion deepens only because cleftY (her body) travels down it. */
+  /* supine stroke: e=0 pull-out (tip restY+pullOut, long shaft outside,
+     base away from crotch), e=1 deep (tip cleftY-deepAbove, base pressed,
+     minimal exposed) — asymmetric: pull-out travel >> deep travel from
+     the drawn rest. Rigid slide along the axis; tip stays inside at e=0. */
+  var tipY = P.dildo.supinePose
+    ? (DILDO_TIP_REST_Y() + (P.dildo.pullOut || 0)) * (1 - e) + (cleftY - DILDO_TIP_DEEP_ABOVE()) * e
+    : DILDO_TIP_REST_Y() - (P.fixedDildo ? 0 : (DILDO_TIP_REST_Y() - (cleftY - DILDO_TIP_DEEP_ABOVE())) * e);
+  var tipUp = DILDO_TIP_REST_Y() - tipY;
+  var dildoScaleY = (P.fixedDildo || P.dildo.supinePose) ? 1 : Math.max(0.15, 1 - e * (0.35 + 0.35 * state.depth));
+  var dildoTotalLen = dildoLen() * dildoScaleY;
+  var dildoBaseY = tipY + dildoTotalLen;
+  dildoEl.style.transform =
+    'translateY(' + (-tipUp * view.scale) + 'px) scaleY(' + dildoScaleY + ')';
+  /* --- opening cover + labia: above the dildo; the cover hides the tip,
+       the lips press over the shaft sides; both follow the hips --- */
+  placeOpeningCover(hipsTy, hipsScale, openSx, openSy);
+  var L = P.labiaCfg;
+  var labiaScale = L.cowgirlSpatial ? 1 + 0.025 * e : 1;
+  var labiaW = L.w * labiaScale, labiaH = L.h * labiaScale;
+  var labC = figToStage(cleftX, cleftY + L.dy * labiaScale);
+  labiaEl.style.left = (labC[0] - labiaW / 2 * view.scale) + 'px';
+  labiaEl.style.top = (labC[1] - labiaH / 2 * view.scale) + 'px';
+  labiaEl.style.width = (labiaW * view.scale) + 'px';
+  labiaEl.style.height = (labiaH * view.scale) + 'px';
+  if (cowgirlFarLipEl) {
+    cowgirlFarLipEl.style.display = L.cowgirlSpatial ? '' : 'none';
+    cowgirlFarLipEl.style.left = labiaEl.style.left;
+    cowgirlFarLipEl.style.top = labiaEl.style.top;
+    cowgirlFarLipEl.style.width = labiaEl.style.width;
+    cowgirlFarLipEl.style.height = labiaEl.style.height;
+  }
+  var maskRect = document.getElementById('dildoMaskRect');
+  var maskPath = document.getElementById('dildoMaskPath');
+  if (maskRect) {
+    var entryInternal = (L.pretty || L.cowgirlSpatial || P.dildo.supinePose) ? Math.max(0, (cleftY - tipY) / dildoScaleY) : 0;
+    if (L.cowgirlSpatial && maskPath) {
+      /* Elliptical entry boundary: shaft visible only below the front arc
+         of the downward-facing opening; upper shaft is inside her canal. */
+      maskRect.style.display = 'none';
+      maskPath.style.display = '';
+      var ey = entryInternal;
+      maskPath.setAttribute('d',
+        'M0,' + (ey - 10).toFixed(1) +
+        ' Q60,' + (ey + 18).toFixed(1) + ' 120,' + (ey - 10).toFixed(1) +
+        ' L120,1000 L0,1000 Z');
+    } else {
+      if (maskPath) maskPath.style.display = 'none';
+      maskRect.style.display = '';
+      maskRect.setAttribute('y', entryInternal.toFixed(1));
+      maskRect.setAttribute('height', Math.max(0, dildoLen() - entryInternal).toFixed(1));
+    }
+  }
+  var lipSpread = L.spreadBase + L.spreadGrow * ease(e);
+  if (L.cowgirlSpatial) {
+    labiaCowgirl.style.display = ''; labiaPretty.style.display = 'none'; labiaSimple.style.display = 'none';
+    cowgirlLipL.setAttribute('transform', 'rotate(' + lipSpread + ' 110 68)');
+    cowgirlLipR.setAttribute('transform', 'rotate(' + (-lipSpread) + ' 110 68)');
+  } else if (L.pretty) {
+    labiaCowgirl.style.display = 'none';
+    labiaPretty.style.display = ''; labiaSimple.style.display = 'none';
+    if (window.__labiaPose !== currentPose) { window.__labiaPose = currentPose;
+      var skin = currentPose === 'cowgirl' ? '#E0AA8A' : '#EFC2A2';
+      document.getElementById('majoraPathL').setAttribute('fill', skin);
+      document.getElementById('majoraPathR').setAttribute('fill', skin); }
+    /* Rotate each lip around the entry point (80,150): the lower lips part
+       around the shaft with depth while the upper cleft stays closed over
+       the inserted tip. Positive rotation moves the left lower lip left;
+       negative rotation moves the right lower lip right. */
+    minoraL.setAttribute('transform', 'rotate(' + lipSpread + ' 80 150)');
+    minoraR.setAttribute('transform', 'rotate(' + (-lipSpread) + ' 80 150)');
+    majoraL.setAttribute('transform', 'rotate(' + (lipSpread * 0.55) + ' 80 150)');
+    majoraR.setAttribute('transform', 'rotate(' + (-lipSpread * 0.55) + ' 80 150)');
+  } else {
+    labiaCowgirl.style.display = 'none';
+    labiaPretty.style.display = 'none'; labiaSimple.style.display = '';
+    lipL.setAttribute('cx', L.lipL[0] - lipSpread);
+    lipR.setAttribute('cx', L.lipR[0] + lipSpread);
+    lipL.setAttribute('cy', L.lipL[1]); lipR.setAttribute('cy', L.lipR[1]);
+    lipL.setAttribute('rx', L.lipL[2]); lipR.setAttribute('rx', L.lipR[2]);
+    var lipRY = L.lipL[3] + L.ryGrow * ease(e);
+    lipL.setAttribute('ry', lipRY); lipR.setAttribute('ry', lipRY);
+    if (L.slit) { labiaSlit.style.display = ''; labiaSlit.setAttribute('d', 'M' + L.slit[0] + ',' + L.slit[1] + ' L' + L.slit[0] + ',' + L.slit[2]); }
+    else labiaSlit.style.display = 'none';
+    lipL.setAttribute('fill', L.fill); lipR.setAttribute('fill', L.fill);
+    lipL.setAttribute('stroke', L.stroke); lipR.setAttribute('stroke', L.stroke);
+  }
+  /* --- blush / status / arousal --- */
+  var blush = clamp(state.arousal / 100, 0, 1) * 0.9;
+  blushEl.style.opacity = blush.toFixed(2);
+  if (state.climax) {
+    statusEl.textContent = '高潮…';
+  } else if (state.cool > 0.01) {
+    statusEl.textContent = '余韵…';
+  } else if (state.sprint) {
+    statusEl.textContent = '冲刺 · 240 BPM · 深度 ' + state.depth.toFixed(2);
+  } else {
+    statusEl.textContent = 'POV · ' + state.bpm + ' BPM · 深度 ' + state.depth.toFixed(2);
+  }
+  arousalFill.style.width = (state.arousal) + '%';
+  /* --- derived probe fields (verify harness) --- */
+  var coverBottomY = cleftY + 60 * hipsScale * openSy;
+  var baseTopY = dildoBaseY - (P.dildo.baseH || 39);
+  var exposedLen = P.fixedDildo
+    ? Math.max(0, baseTopY - cleftY)
+    : P.dildo.supinePose
+      ? Math.max(0, baseTopY - cleftY)
+      : Math.max(0, Math.min(dildoBaseY, 1024) - Math.max(tipY, coverBottomY));
+  dbg = dbgUpdate(e, {
+    hipsTy: +hipsTy.toFixed(2), hipsScale: +hipsScale.toFixed(3),
+    squash: +squash.toFixed(3), thRotL: +(thRotL / DEG).toFixed(2),
+    thRotR: +(thRotR / DEG).toFixed(2), shL: +shL.toFixed(2), shR: +shR.toFixed(2),
+    ftL: +(ftL).toFixed(2), ftR: +(ftR).toFixed(2),
+    torsoTx: +torsoTx.toFixed(2), headR: +(headR / DEG).toFixed(2),
+    tipL: [+(P.f.breastTip[0][0] + tipDispL[0]).toFixed(1), +(P.f.breastTip[0][1] + tipDispL[1]).toFixed(1)],
+    tipR: [+(P.f.breastTip[1][0] + tipDispR[0]).toFixed(1), +(P.f.breastTip[1][1] + tipDispR[1]).toFixed(1)],
+    tremor: +tremor.toFixed(2), trX: +trX.toFixed(2), trY: +trY.toFixed(2),
+    breath: +breath.toFixed(2),
+    dildoTipX: DILDO_OPEN_X(), dildoTipY: +tipY.toFixed(1),
+    cleftX: cleftX, cleftY: +cleftY.toFixed(1),
+    tipInside: +(cleftY - tipY).toFixed(1),
+    dildoScaleY: +dildoScaleY.toFixed(3),
+    dildoTotalLen: +dildoTotalLen.toFixed(1),
+    dildoBaseY: +dildoBaseY.toFixed(1),
+    exposedLen: +exposedLen.toFixed(1),
+    coverBottomY: +coverBottomY.toFixed(1),
+    restTipY: DILDO_TIP_REST_Y(), dildoFixed: !!P.fixedDildo, squatTy: +hipsTy.toFixed(1),
+    dildoW: P.dildo.w || DILDO_W, dildoFar: !!P.dildo.far, dildoPersp: !!P.dildo.persp,
+    dildoSpatial: !!P.dildo.spatial, dildoSupinePose: !!P.dildo.supinePose, labiaSpatial: !!L.cowgirlSpatial,
+    shaftSlantDeg: 0, stubLen: +exposedLen.toFixed(1), baseTopY: +baseTopY.toFixed(1), baseW: +((P.dildo.w || DILDO_W) * 104 / 120).toFixed(1), entryEllipse: !!L.cowgirlSpatial,
+    labiaW: +labiaW.toFixed(1), labiaH: +labiaH.toFixed(1), labiaScale: +labiaScale.toFixed(3),
+    openingSx: +openSx.toFixed(3), openingSy: +openSy.toFixed(3),
+    eyeSq: +eyeSq.toFixed(3), mouthSy: +mouthSy.toFixed(3),
+    mouthSx: +mouthSx.toFixed(3),
+    z: { canvas: 1, farLip: L.cowgirlSpatial ? 4 : 0, dildo: 5, openingCover: 6, labia: 7 }
+  });
+  return dbg;
+}
+
+/* ================= tick (v6 branch order: climax -> manual -> playing -> paused) ================= */
+function fireImpact(strength) {
+  if (reduceMotion) strength *= 0.35;
+  fxOnBeat(strength);
+  pulseUntil = performance.now() + 450;
+  pulseEl.style.transition = 'none';
+  pulseEl.style.opacity = '0.9';
+  pulseEl.style.width = '70px'; pulseEl.style.height = '70px';
+  setTimeout(function () {
+    pulseEl.style.transition = 'opacity .5s, width .5s, height .5s';
+    pulseEl.style.opacity = '0';
+    pulseEl.style.width = '130px'; pulseEl.style.height = '130px';
+  }, 30);
+  shakeUntil = performance.now() + 260;
+}
+var lastTs = 0;
+function tick(ts) {
+  requestAnimationFrame(tick);
+  if (!lastTs) lastTs = ts;
+  var dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
+  lastTs = ts;
+  var now = performance.now();
+  var bpm = state.sprint ? 240 : state.bpm;
+  if (state.auto && !state.sprint && !manual.active && !window.__L2D_EXT) {
+    var t = (ts / 1000) % 20;
+    state.bpm = Math.round(60 + 35 * t / 20);
+    bpmInput.value = state.bpm;
+    bpmVal.textContent = state.bpm + ' BPM';
+    bpm = state.bpm;
+  }
+  if (state.cool > 0) { state.cool -= dt; bpm = bpm * 0.35; state.arousal = Math.max(18, state.arousal - dt * 14); }
+  breathPh = (breathPh + dt * (14 + state.arousal * 0.24) / 60) % 1;
+  /* hip acceleration (from the hips driver) feeds the breast pendulums */
+  var hipVel = dt > 0 ? (lastHipsTx - (tick._prevHipsTx || 0)) / dt : 0;
+  tick._prevHipsTx = lastHipsTx;
+  var hipAccel = dt > 0 ? (hipVel - (tick._prevHipVel || 0)) / dt : 0;
+  tick._prevHipVel = hipVel;
+  hipAccel = clamp(hipAccel, -6000, 6000);
+  /* leg-chain springs step first, so applyPose uses fresh values */
+  spring(springs.thighL, -P.springT.thigh * ePrev, dt, 75, 12);
+  spring(springs.thighR, P.springT.thigh * ePrev, dt, 75, 12);
+  spring(springs.shinL, P.springT.shin * ePrev, dt, 85, 13);
+  spring(springs.shinR, -P.springT.shin * ePrev, dt, 85, 13);
+  spring(springs.footL, -P.springT.foot * ePrev, dt, 55, 7);
+  spring(springs.footR, P.springT.foot * ePrev, dt, 55, 7);
+  if (state.climax) {
+    state.climaxT += dt;
+    var hold = Math.min(1, state.climaxT / 1.2);
+    var legShake = Math.sin(state.climaxT * 34) * 2.6 * hold;
+    /* hold deep + spasm: single mesh at e=1 with the shaken FK chain —
+       the skinning blends the shaken bones, so knees/ankles stay attached
+       while the thighs shudder. No second deform pass, no patches. */
+    applyPose(1, dt, hipAccel, legShake);
+    if (state.climaxT > 1.6) { state.climax = false; state.arousal = 88; state.cool = 3.5; }
+  } else if (manual.active) {
+    /* hold/drag thrust: e follows the finger directly (down = in, up = out);
+       holding alone pushes in slowly — but ONLY when the user is not actively
+       dragging (lastDragT refreshed by every pointermove). Otherwise the creep
+       (0.35/s) cancels a slow pull-back and the drag feels dead. */
+    if (now - manual.lastDragT > 250) manual.e = clamp(manual.e + dt * 0.35, 0, 1);
+    var e = manual.e;
+    var eVel = dt > 0 ? (e - ePrev) / dt : 0;
+    if (!manual.hit && e > 0.9) { manual.hit = true; fireImpact(state.depth * clamp(Math.abs(eVel), 0.65, 2.2)); }
+    if (e < 0.85) manual.hit = false;
+    if (!manual.pullHit && e < 0.12 && eVel < -0.55) { manual.pullHit = true; fxOnPullout(clamp(Math.abs(eVel), 0.4, 1.7)); }
+    if (e > 0.5) manual.pullHit = false;
+    eVelPrev = eVel; ePrev = e;
+    applyPose(e, dt, hipAccel);
+    if (state.cool <= 0 && !window.__L2D_EXT) {
+      state.arousal = Math.min(100, state.arousal + dt * Math.abs(eVel) * 2.5);
+      if (state.arousal >= 100) { state.climax = true; state.climaxT = 0; fireImpact(1.6); }
+    }
+  } else if (state.playing) {
+    phase = (phase + dt * bpm / 60) % 1;
+    var e2 = ease(phase);
+    /* v8 自动演示不拔出：e 振幅限制在 [0.35, 1]——最浅处尖端仍在穴口内
+       30px 以上（静止尖端已在穴口内约 30px），抽插动作仍可见（臀部起伏 +
+       杆身缩短 + 穴口张合），但全程不退出。手动拖动不受此限（仍 0-1）。 */
+    /* supine auto-demo cycles the FULL stroke (pull-out long exposed <->
+       deep pressed) — tip still inside at e=0; cowgirl keeps its floor. */
+    if (state.auto && !P.dildo.supinePose) e2 = 0.35 + 0.65 * e2;
+    var eVel2 = dt > 0 ? (e2 - ePrev) / dt : 0;
+    /* fire on the e peak (eVel + -> -). Use ePrev (the peak value from the
+       previous tick) for the threshold, NOT e2: at a coarse tick rate e2 can
+       already have fallen below 0.9 by the first falling tick, so the impact
+       would never fire. */
+    if (eVelPrev > 0 && eVel2 <= 0 && ePrev > 0.9) fireImpact(state.depth * clamp(bpm / 120, 0.5, 2));
+    if (eVelPrev < 0 && eVel2 >= 0 && ePrev < (P.dildo.supinePose ? 0.2 : 0.45))
+      fxOnPullout(clamp(bpm / 120, 0.5, 2));
+    eVelPrev = eVel2; ePrev = e2;
+    applyPose(e2, dt, hipAccel);
+    if (state.cool <= 0 && !window.__L2D_EXT) {
+      state.arousal = Math.min(100, state.arousal + dt * (bpm / 60) * state.depth * 3.2);
+      if (state.arousal >= 100) { state.climax = true; state.climaxT = 0; fireImpact(1.6); }
+    }
+  } else {
+    applyPose(ePrev, dt, 0); /* paused: hold the last pose, springs settle, breathing continues */
+  }
+  /* pulse fade + stage shake decay */
+  if (now > pulseUntil && pulseEl.style.opacity !== '0') {
+    pulseEl.style.transition = 'opacity .5s, width .5s, height .5s';
+    pulseEl.style.opacity = '0';
+  }
+  if (now < shakeUntil) {
+    var amp = 2 * Math.sin((now % 40) / 40 * Math.PI);
+    stage.style.transform = 'translate(' + amp.toFixed(1) + 'px,' + (-amp * 0.5).toFixed(1) + 'px)';
+  } else if (stage.style.transform) {
+    stage.style.transform = '';
+  }
+  var fxBpm = state.climax ? 240 : manual.active
+    ? clamp(Math.abs(eVelPrev) * 150, 30, 240) : bpm;
+  fxUpdate(dt, fxBpm);
+  renderAll();
+}
+requestAnimationFrame(tick);
+
+/* ================= controls ================= */
+btnPlay.addEventListener('click', function () {
+  state.playing = !state.playing;
+  btnPlay.textContent = state.playing ? '⏸ 暂停' : '▶ 播放';
+});
+btnSprint.addEventListener('click', function () {
+  state.sprint = !state.sprint;
+  btnSprint.classList.toggle('on', state.sprint);
+});
+btnAuto.addEventListener('click', function () {
+  state.auto = !state.auto;
+  btnAuto.classList.toggle('on', state.auto);
+});
+
+/* ================= pose switcher (extensible: add a POSES entry + a button) ================= */
+var btnPoseSupine = document.getElementById('btnPoseSupine');
+var btnPoseFull = document.getElementById('btnPoseFull');
+var btnPoseCowgirl = document.getElementById('btnPoseCowgirl');
+var btnPoseCowgirl2 = document.getElementById('btnPoseCowgirl2');
+var btnPoseCowgirl3 = document.getElementById('btnPoseCowgirl3');
+function setPose(name) {
+  if (!POSES[name] || name === currentPose) return;
+  currentPose = name;
+  P = POSES[name];
+  fxBubbles.length = 0; /* bubbles anchor per-pose; don't carry across */
+  if (texMap[name]) mesh.tex = texMap[name];
+  recomputeWeights();
+  pendulum.base = P.f.pendulumBase;
+  pendulum.L.len = P.f.pendLen; pendulum.R.len = P.f.pendLen;
+  dildoEl.style.zIndex = P.dildoZ;
+  openingCoverEl.style.display = P.cover ? '' : 'none';
+  labiaEl.style.display = P.labia ? '' : 'none';
+  if (cowgirlFarLipEl) cowgirlFarLipEl.style.display = P.labiaCfg.cowgirlSpatial ? '' : 'none';
+  placeOverlays();
+  placeDildo();
+  placeOpeningCover(0, 1, 1, 1);
+  /* supine rests inserted (e=0.7, phase on the rising stroke); cowgirl rest e=0 */
+  ePrev = P.dildo.supinePose ? 0.7 : 0; phase = P.dildo.supinePose ? 0.126 : 0;
+  manual.e = ePrev; manual.active = false;
+  btnPoseSupine.classList.toggle('on', name === 'supine');
+  btnPoseFull.classList.toggle('on', name === 'fullbody');
+  btnPoseCowgirl.classList.toggle('on', name === 'cowgirl');
+  btnPoseCowgirl2.classList.toggle('on', name === 'cowgirl2');
+  btnPoseCowgirl3.classList.toggle('on', name === 'cowgirl3');
+  applyPose(ePrev, 0.016, 0);
+  renderAll();
+}
+btnPoseSupine.addEventListener('click', function () { setPose('supine'); });
+btnPoseFull.addEventListener('click', function () { setPose('fullbody'); });
+btnPoseCowgirl.addEventListener('click', function () { setPose('cowgirl'); });
+btnPoseCowgirl2.addEventListener('click', function () { setPose('cowgirl2'); });
+btnPoseCowgirl3.addEventListener('click', function () { setPose('cowgirl3'); });
+bpmInput.addEventListener('input', function () {
+  state.bpm = +bpmInput.value; bpmVal.textContent = state.bpm + ' BPM';
+});
+depthInput.addEventListener('input', function () {
+  state.depth = +depthInput.value; depthVal.textContent = state.depth.toFixed(2);
+});
+
+/* ================= hold/drag thrust on the stage (mouse + touch) ================= */
+stage.addEventListener('pointerdown', function (ev) {
+  if (ev.target === btnRetry) return;
+  try { stage.setPointerCapture(ev.pointerId); } catch (err) { /* synthetic events */ }
+  manual.active = true;
+  manual.e = ePrev;
+  manual.hit = ePrev > 0.9;
+  manual.lastY = ev.clientY;
+  manual.lastDragT = performance.now();
+  state.playing = true;
+  btnPlay.textContent = '⏸ 暂停';
+  hintEl.style.display = 'none';
+  ev.preventDefault();
+});
+stage.addEventListener('pointermove', function (ev) {
+  if (!manual.active) return;
+  var dy = ev.clientY - manual.lastY;
+  manual.lastY = ev.clientY;
+  manual.lastDragT = performance.now();
+  manual.e = clamp(manual.e + dy * 0.004, 0, 1); /* ~250px drag = full range */
+});
+function endManual() {
+  if (!manual.active) return;
+  manual.active = false;
+  if (window.__L2D_EXT) { state.playing = !window.__L2D_EXT.stopped; }
+  else { state.playing = false; } /* pointerup pauses (task spec); Play resumes BPM mode */
+  btnPlay.textContent = state.playing ? '⏸ 暂停' : '▶ 播放';
+}
+stage.addEventListener('pointerup', endManual);
+stage.addEventListener('pointercancel', endManual);
+stage.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+
+/* ================= probe API (verify harness) ================= */
+window.__live2d = {
+  state: state,
+  e: function () { return ePrev; },
+  hipsTx: function () { return lastHipsTx; },
+  breastTip: function () { return lastBreastTipL.slice(); },
+  breastTipL: function () { return lastBreastTipL.slice(); },
+  breastTipR: function () { return lastBreastTipR.slice(); },
+  manual: function () { return { active: manual.active, e: manual.e }; },
+  probe: function () {
+    var d = {};
+    for (var k in dbg) d[k] = dbg[k];
+    d.blushOpacity = parseFloat(blushEl.style.opacity || '0');
+    d.pulseOpacity = parseFloat(pulseEl.style.opacity || '0');
+    d.stageShake = stage.style.transform || '';
+    d.status = statusEl.textContent;
+    return d;
+  },
+  fx: function () { return { on: fxOn, tier: fxTier, intensity: +fxIntensity.toFixed(3), particles: fxParticles.length,
+      splash: fxParticles.filter(function (q) { return q.type === 'splash' || q.type === 'splashRing'; }).length,
+      splashTotal: fxSplashTotal, cap: FX_MAX, bubbles: fxBubbles.length,
+      bubbleTotal: fxBubbleTotal,
+      lastBubble: fxBubbles.length ? fxBubbles[fxBubbles.length - 1].text : '',
+      bubbleKinds: fxBubbles.map(function (b) { return b.kind; }) }; },
+  ready: function () { return settled >= TEX_TOTAL && mesh.tex !== null; },
+  pose: function () { return currentPose; },
+  setPose: function (name) { setPose(name); return currentPose; },
+  webgl: true
+};
+
+/* ================= embed 集成（等我说停舞台） =================
+   ?embed=1 时进入嵌入模式：父页面通过 postMessage 下发对局状态与特效开关。
+   消息：{type:'l2d-state', bpm, sprint, stopped, progress}
+         {type:'l2d-fx', master, frequency, splash, bubbles}
+         {type:'l2d-pose', pose}
+   映射：BPM→抽插频率；sprint→冲刺档（240）；stopped→停住保持姿势；
+         progress(0-100)→兴奋度/特效强度，≥99.5 触发一次高潮。 */
+(function () {
+  var qs = new URLSearchParams(location.search);
+  if (qs.get('embed') !== '1') return;
+  window.__L2D_EMBED = true;
+  document.body.classList.add('embed');
+  resize();
+  var ext = { stopped: false, progress: 0, climaxArmed: true };
+  window.__L2D_EXT = ext;
+  function applyFx(m) {
+    fxCfg.master = m.master !== false;
+    fxCfg.frequency = m.frequency !== false;
+    fxCfg.splash = m.splash !== false;
+    fxCfg.bubbles = m.bubbles !== false;
+    fxOn = fxCfg.master && !reduceMotion;
+    if (!fxOn) { fxParticles.length = 0; fxBubbles.length = 0; }
+    if (!fxCfg.bubbles) fxBubbles.length = 0;
+    if (!fxCfg.splash) fxParticles = fxParticles.filter(function (q) { return q.type !== 'splash' && q.type !== 'splashRing'; });
+    if (!fxCfg.frequency) fxParticles = fxParticles.filter(function (q) { return q.type === 'splash' || q.type === 'splashRing'; });
+    btnFx.textContent = fxOn ? '特效开' : '特效关';
+    btnFx.classList.toggle('on', fxOn);
+  }
+  function applyState(m) {
+    if (typeof m.bpm === 'number' && isFinite(m.bpm)) {
+      state.bpm = clamp(Math.round(m.bpm), 30, 240);
+      bpmInput.value = Math.min(180, state.bpm);
+      bpmVal.textContent = state.bpm + ' BPM';
+    }
+    if (typeof m.sprint === 'boolean') {
+      state.sprint = m.sprint;
+      btnSprint.classList.toggle('on', state.sprint);
+    }
+    if (typeof m.stopped === 'boolean') {
+      ext.stopped = m.stopped;
+      if (!manual.active) state.playing = !m.stopped;
+      btnPlay.textContent = state.playing ? '⏸ 暂停' : '▶ 播放';
+    }
+    if (typeof m.progress === 'number' && isFinite(m.progress)) {
+      ext.progress = clamp(m.progress, 0, 100);
+      if (!state.climax) state.arousal = Math.min(99, ext.progress);
+      if (ext.progress >= 99.5 && ext.climaxArmed && !state.climax) {
+        ext.climaxArmed = false;
+        state.climax = true; state.climaxT = 0; fireImpact(1.6);
+      }
+      if (ext.progress < 90) ext.climaxArmed = true;
+    }
+    if (typeof m.auto === 'boolean') {
+      state.auto = m.auto;
+      btnAuto.classList.toggle('on', state.auto);
+    }
+  }
+  window.addEventListener('message', function (ev) {
+    if (ev.origin !== location.origin) return;
+    var m = ev.data || {};
+    if (m.type === 'l2d-state') applyState(m);
+    else if (m.type === 'l2d-fx') applyFx(m);
+    else if (m.type === 'l2d-pose' && m.pose) setPose(m.pose);
+  });
+  window.__live2d.fxCfg = function () { return Object.assign({}, fxCfg, { on: fxOn }); };
+  if (window.parent !== window) window.parent.postMessage({ type: 'l2d-ready' }, location.origin);
+})();
+</script>
+</body>
+</html>
