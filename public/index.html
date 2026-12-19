@@ -232,6 +232,28 @@ body.in-game #botnav{display:none}
 .cardflash .ttl{color:var(--pink-soft);font-size:12.5px;letter-spacing:2px}
 .cardflash .txt{font-size:18.5px;line-height:1.55;margin-top:7px}
 .cardflash.quick{display:block;animation:cardQuick 840ms ease-out both}
+/* 舞台「你说 / TA 说」：TA 说大字在舞台下部，你说小字靠边下方，
+   不挡大字/节拍点/人物脸；雾化衬底，Live2D 之上可读（位置可迁移，布局未定版） */
+.stage-say{position:absolute;z-index:7;pointer-events:none;text-align:center;color:#F7EFE8;
+  font-family:inherit;opacity:0;transition:opacity .35s ease,transform .35s ease}
+.stage-say .who{display:block;font-size:12px;letter-spacing:3px;color:#FFB9CC;margin-bottom:4px}
+.stage-say .txt{display:block;line-height:1.45;word-break:break-word}
+.stage-say.ta{bottom:19%;left:50%;transform:translate(-50%,8px);width:min(440px,88%);
+  padding:14px 20px 16px;border-radius:26px;
+  background:radial-gradient(ellipse at center,rgba(43,10,28,.78),rgba(43,10,28,.42) 62%,transparent 78%);
+  text-shadow:0 2px 14px rgba(20,2,12,.85),0 0 26px rgba(194,75,88,.35)}
+.stage-say.ta .txt{font-size:30px;font-weight:800}
+.stage-say.ta.sprint .txt{font-size:23px}
+.stage-say.me{bottom:5%;left:14px;transform:translateY(6px);max-width:62%;text-align:left;
+  padding:9px 14px 10px;border-radius:18px;
+  background:radial-gradient(ellipse at center,rgba(30,10,22,.62),transparent 76%);
+  text-shadow:0 1px 10px rgba(20,2,12,.8)}
+.stage-say.me .who{font-size:10.5px;color:rgba(255,217,230,.75)}
+.stage-say.me .txt{font-size:16px;font-weight:600}
+.stage-say.show{opacity:1}
+.stage-say.ta.show{transform:translate(-50%,0)}
+.stage-say.me.show{transform:translateY(0)}
+@media(max-width:640px){.stage-say.ta .txt{font-size:26px}.stage-say.me .txt{font-size:15px}}.stage-say.me .txt{font-size:15px}}.stage-say.ta .txt{font-size:26px}.stage-say.me .txt{font-size:15px}}
 @keyframes cardQuick{0%{opacity:0;transform:translate(-50%,-50%) scale(.85)}14%{opacity:1;transform:translate(-50%,-50%) scale(1)}86%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-50%,calc(-50% - 4px)) scale(.98)}}
 .sprintglow{display:inline-flex;align-items:center;gap:8px;padding:9px 15px;border-radius:999px;color:#FFD9E6;font-weight:800;letter-spacing:.08em;background:linear-gradient(90deg,rgba(232,120,154,.15),rgba(255,224,180,.10));box-shadow:0 0 22px rgba(232,120,154,.20),inset 0 0 0 1px rgba(255,224,180,.18);cursor:ns-resize;touch-action:none;user-select:none;-webkit-user-select:none}
 .sprintglow b{font-weight:600;color:rgba(255,238,220,.72);font-size:13px;letter-spacing:0}
@@ -925,13 +947,18 @@ input[type=range].tempo::-moz-range-thumb{width:44px;height:44px}
     <div class="row wrap">
       <button class="btn sm" id="adLoadOfficial">读取当前官方内容</button>
       <button class="btn sm" id="adOfficialAddCard">＋ 指令卡</button>
+      <button class="btn sm" id="adOfficialAddReply">＋ 回应卡</button>
       <button class="btn sm" id="adOfficialAddLine">＋ 说一句</button>
-      <select class="input" id="adOfficialFilter" style="width:auto"><option value="">全部分类</option><option value="继续">继续</option><option value="慢一点">慢一点</option><option value="停">停</option><option value="随时">随时</option><option value="说停用">说停用</option><option value="忍住用">忍住用</option></select>
+      <select class="input" id="adOfficialFilter" style="width:auto"><option value="">全部分类</option><option value="继续">继续</option><option value="慢一点">慢一点</option><option value="停">停</option><option value="随时">随时</option><option value="回应">回应</option><option value="求饶">求饶</option><option value="表态">表态</option><option value="说停用">说停用</option><option value="忍住用">忍住用</option></select>
     </div>
+    <div class="admin-hint" style="margin-top:6px">指令卡归主控用，回应卡归被控用，说一句按说停用/忍住用分区；发布后前台立刻可用，进行中的对局不中断。</div>
     <div id="adOfficialCardsTable" style="margin-top:10px"></div>
+    <div id="adOfficialRepliesTable" style="margin-top:10px"></div>
     <div id="adOfficialLinesTable" style="margin-top:10px"></div>
     <label class="f">原始文本（表格自动同步，也可手动编辑后点同步）</label>
     <textarea class="input" id="adCards" rows="6"></textarea>
+    <label class="f">回应卡原始文本</label>
+    <textarea class="input" id="adReplies" rows="5"></textarea>
     <label class="f">说一句原始文本</label>
     <textarea class="input" id="adLines" rows="5"></textarea>
     <div class="row wrap" style="margin-top:8px"><button class="btn sm" id="adOfficialSync">从文本同步到表格</button></div>
@@ -1195,8 +1222,8 @@ input[type=range].tempo::-moz-range-thumb{width:44px;height:44px}
         <div class="stageline" id="stageLine"><i></i></div>
         <div class="spot" id="spot1"></div><div class="spot" id="spot2"></div><div class="spot" id="spot3"></div>
         <div id="danmakuLayer"></div>
-        <div class="bubble" id="lineBubble"></div>
-        <div class="cardflash" id="cardFlash"><div class="ttl">TA 的指令</div><div class="txt" id="cardFlashTxt"></div></div>
+        <div class="stage-say ta" id="sayTa"><span class="who">TA 说</span><span class="txt"></span></div>
+        <div class="stage-say me" id="sayMe"><span class="who">你说</span><span class="txt"></span></div>
         <div class="inner">
           <div class="row spread wrap">
             <span class="small" id="gPeerInfo">—</span>
@@ -1250,6 +1277,8 @@ input[type=range].tempo::-moz-range-thumb{width:44px;height:44px}
     <div class="stageline" id="specLine"><i></i></div>
     <div class="spot" id="sspot1"></div><div class="spot" id="sspot2"></div><div class="spot" id="sspot3"></div>
     <div id="danmakuLayerSpec" style="position:absolute;inset:0;z-index:4;overflow:hidden;pointer-events:none"></div>
+    <div class="stage-say ta" id="specSayTa"><span class="who">主控说</span><span class="txt"></span></div>
+    <div class="stage-say me" id="specSayMe"><span class="who">被控说</span><span class="txt"></span></div>
     <div class="inner">
       <div class="row spread wrap">
         <span class="small" id="specRoomName">公开房间</span>
@@ -1425,6 +1454,13 @@ const SPRINT_DEFAULT={
   ],
 };
 const savedSettings=JSON.parse(localStorage.getItem(LS.set)||"{}");
+/* 音效设置迁移 v2：历史上存下的 soundOn/beatSound=false 会让新版默认无声，
+   一次性重置为开；迁移后用户再手动关才尊重 */
+if(savedSettings.sfxVer!==2){
+  savedSettings.soundOn=true;savedSettings.beatSound=true;
+  savedSettings.tipSound=true;savedSettings.heartbeat=true;savedSettings.sfxVer=2;
+  try{localStorage.setItem(LS.set,JSON.stringify(savedSettings))}catch(e){}
+}
 const S={
   me:null, profile:null, meStats:null, view:"lobby",
   room:null, game:null, voice:{state:"idle",participants:{},publicListen:{active:false}},
@@ -1609,16 +1645,22 @@ const myRole=()=>{const m=myMember();return m?m.role:null};
 /* ================= 声音（WebAudio） ================= */
 let AC=null,ACMaster=null,ACNoise=null,beatCount=0;
 function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();
-  ACMaster=AC.createGain();ACMaster.gain.value=.9;
-  const comp=AC.createDynamicsCompressor();comp.threshold.value=-18;comp.ratio.value=8;
+  ACMaster=AC.createGain();ACMaster.gain.value=1.0;
+  const comp=AC.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=6;
   ACMaster.connect(comp);comp.connect(AC.destination);
   ACNoise=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);
   const d=ACNoise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
 }catch(e){}}if(AC&&AC.state==="suspended")AC.resume();return AC}
 /* iOS/安卓浏览器要求用户手势后才能出声：第一次点按就解锁，之后节拍/音效才真的响。
    旧版只在节拍回调里建 AudioContext（非手势），手机上一直挂起=没声音。 */
-function sfxUnlock(){if(!S.settings.soundOn)return;const c=ac();if(c&&c.state==="suspended")c.resume()}
-["pointerdown","touchend","click","keydown"].forEach(ev=>window.addEventListener(ev,sfxUnlock,{capture:true,passive:true}));
+function sfxUnlock(){if(!S.settings.soundOn)return;const c=ac();if(!c)return;
+  if(c.state==="suspended")c.resume();
+  /* iOS 手势内播一个静音 buffer，把音频通道真正打开 */
+  try{const src=c.createBufferSource();src.buffer=c.createBuffer(1,1,c.sampleRate);
+    src.connect(c.destination);src.start(0)}catch(e){}}
+["pointerdown","touchstart","touchend","click","keydown"].forEach(ev=>window.addEventListener(ev,sfxUnlock,{capture:true,passive:true}));
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&AC&&AC.state==="suspended")AC.resume()});
+window.addEventListener("pageshow",()=>{if(AC&&AC.state==="suspended")AC.resume()});
 function sfxReady(){const c=ac();return (c&&c.state==="running")?c:null}
 function tone(f0,f1,dur,type,gain,when=0){if(!S.settings.soundOn)return;const c=sfxReady();if(!c)return;
   const t=c.currentTime+when,o=c.createOscillator(),g=c.createGain();
@@ -1641,10 +1683,12 @@ function beatTick(ctx,surface){if(!S.settings.beatSound)return;ctx=ctx||{};beatC
   const accent=beatCount%4===1,prog=clamp((ctx.progress||0)/100,0,1),l2d=l2dModeOf(surface);
   /* 低频重拍（手机扬声器也听得见）+ 高频拍点；Live2D 舞台时主站只留软重拍，
      拍点让给 Live2D 的深插声，避免两条时钟错相位打架 */
-  tone(152,52,.17,"sine",(accent?.52:.36)*(.72+prog*.55)*(l2d?.42:1));
+  tone(152,52,.17,"sine",(accent?.52:.36)*(.72+prog*.55)*(l2d?.65:1));
+  /* 中频拍点：手机扬声器低频弱，靠中频才听得清；Live2D 模式也保留（稍弱） */
+  tone(880,660,.055,"triangle",(l2d?.085:.13)*(accent?1.25:1));
   if(!l2d)tone(1950,1450,.04,"triangle",ctx.sprint?.11:.07);
   if(ctx.sprint)noiseHit(.08,.10,6800,4600,"highpass",.7)}
-function tipBlip(){if(S.settings.tipSound){tone(740,740,.1,"sine",.16);tone(1180,1180,.12,"sine",.13,.08)}}
+function tipBlip(){if(S.settings.tipSound){tone(740,740,.1,"sine",.2);tone(1180,1180,.12,"sine",.16,.08)}}
 function heartbeat(){if(!S.settings.heartbeat)return;
   tone(66,42,.19,"sine",.68);tone(190,95,.07,"sine",.20);
   tone(58,40,.16,"sine",.52,.20);tone(170,88,.06,"sine",.15,.20)}
@@ -1719,6 +1763,7 @@ function show(view){
   else{const el=$("#view-"+view);if(el)el.classList.add("active")}
   $$("#botnav button").forEach(b=>b.classList.toggle("on",NAVMAP[view]===b.dataset.nav));
   if(changed)window.scrollTo(0,0);
+  if(changed&&(view==="game"||view==="solo"||view==="spectator")){sfxUnlock();if(S.settings.soundOn)setTimeout(()=>tipBlip(),60)}
 }
 $$("#botnav button").forEach(b=>b.onclick=()=>{const n=b.dataset.nav;if(n==="decks")show("decks");else show(n);if(n==="lobby")refreshLobby();if(n==="profile")loadProfilePage();if(n==="social")loadSocial()});
 $("#logoHome").onclick=()=>{show("lobby");refreshLobby()};
@@ -2104,7 +2149,7 @@ const adLines=v=>String(v||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
 function parseAdAnnouncements(v){return adLines(v).slice(0,20).map((line,i)=>{const parts=line.split("|");return{id:"a"+(i+1),title:(parts.shift()||"").trim(),body:parts.join("|").trim(),publishedAt:Date.now()}}).filter(x=>x.title||x.body)}
 function parseAdCards(v){return adLines(v).slice(0,80).map(line=>{const p=line.split("|");const category=(p.shift()||"").trim()||"继续";return{category,body:p.join("|").trim()}}).filter(x=>x.body)}
 function parseAdLines(v){return adLines(v).slice(0,80).map(line=>{const p=line.split("|");const zone=(p.shift()||"").trim();const category=(p.shift()||"").trim()||"命令";return{zone:["说停用","忍住用"].includes(zone)?zone:"说停用",category,body:p.join("|").trim()}}).filter(x=>x.body)}
-const ADM_OFFICIAL={cards:[],lines:[]};
+const ADM_OFFICIAL={cards:[],lines:[],replies:[]};
 /* 后台冲刺文案编辑器：数据结构与前台一致 {id,text,weight,status,isFallback} */
 const ADM_SPRINT={editor:null};
 /* ---- 舞台 / 冲刺效果管理：方案卡片 + 逐项开关，状态只保存在 FX，保存时随配置提交 ---- */
@@ -2183,16 +2228,21 @@ async function admSprintCheck(){
 function admOfficialNormalize(kind,list){
   return (Array.isArray(list)?list:[]).map(x=>kind==="card"
     ?{category:String(x.category||"继续"),body:String(x.body||""),enabled:x.enabled!==false}
+    :kind==="reply"
+    ?{category:String(x.category||"回应"),body:String(x.body||""),enabled:x.enabled!==false}
     :{zone:String(x.zone||"说停用"),category:String(x.category||"命令"),body:String(x.body||""),enabled:x.enabled!==false})
     .filter(x=>x.body);
 }
-function admOfficialLoad(cards,lines){
+function parseAdReplies(v){return adLines(v).slice(0,80).map(line=>{const p=line.split("|");const category=(p.shift()||"").trim()||"回应";return{category:["回应","求饶","表态"].includes(category)?category:"回应",body:p.join("|").trim()}}).filter(x=>x.body)}
+function admOfficialLoad(cards,lines,replies){
   ADM_OFFICIAL.cards=admOfficialNormalize("card",cards&&cards.length?cards:parseAdCards($("#adCards").value));
   ADM_OFFICIAL.lines=admOfficialNormalize("line",lines&&lines.length?lines:parseAdLines($("#adLines").value));
+  ADM_OFFICIAL.replies=admOfficialNormalize("reply",replies&&replies.length?replies:parseAdReplies(($("#adReplies")||{}).value||""));
   admOfficialRender();admOfficialToText();
 }
 function admOfficialToText(){
   setVal("#adCards",ADM_OFFICIAL.cards.filter(x=>x.enabled).map(x=>`${x.category}|${x.body}`).join("\n"));
+  setVal("#adReplies",ADM_OFFICIAL.replies.filter(x=>x.enabled).map(x=>`${x.category}|${x.body}`).join("\n"));
   setVal("#adLines",ADM_OFFICIAL.lines.filter(x=>x.enabled).map(x=>`${x.zone}|${x.category}|${x.body}`).join("\n"));
 }
 function admOfficialCollect(){
@@ -2209,11 +2259,18 @@ function admOfficialCollect(){
     row.category=el.querySelector("[data-of-field='category']").value.trim()||"命令";
     row.body=el.querySelector("[data-of-field='body']").value.trim();
   });
+  $$("#adOfficialRepliesTable [data-of-row]").forEach(el=>{
+    const i=+el.dataset.ofRow,row=ADM_OFFICIAL.replies[i];if(!row)return;
+    row.enabled=!!el.querySelector("[data-of-field='enabled']").checked;
+    row.category=el.querySelector("[data-of-field='category']").value.trim()||"回应";
+    row.body=el.querySelector("[data-of-field='body']").value.trim();
+  });
 }
 function admOfficialRender(){
   const f=($("#adOfficialFilter")&&$("#adOfficialFilter").value)||"";
   const sel=(v,opts)=>opts.map(o=>`<option value="${o}"${o===v?" selected":""}>${o}</option>`).join("");
   const cardRows=ADM_OFFICIAL.cards.map((x,i)=>({x,i})).filter(o=>!f||o.x.category===f||o.x.zone===f);
+  const replyRows=ADM_OFFICIAL.replies.map((x,i)=>({x,i})).filter(o=>!f||o.x.category===f);
   const lineRows=ADM_OFFICIAL.lines.map((x,i)=>({x,i})).filter(o=>!f||o.x.category===f||o.x.zone===f);
   const cardHtml=cardRows.map(({x,i})=>`<div class="cardrow" data-of-row="${i}" style="align-items:center;gap:6px">
     <input type="checkbox" data-of-field="enabled" ${x.enabled?"checked":""} title="启用">
@@ -2228,17 +2285,24 @@ function admOfficialRender(){
     <input class="input grow" data-of-field="body" value="${esc(x.body)}" maxlength="60">
     <button class="btn sm" data-of-act="up" data-i="${i}">↑</button><button class="btn sm" data-of-act="down" data-i="${i}">↓</button><button class="btn sm danger" data-of-act="del" data-i="${i}">删</button>
   </div>`).join("");
-  $("#adOfficialCardsTable").innerHTML=`<div class="small muted">指令卡 ${ADM_OFFICIAL.cards.length} 条</div>${cardHtml||adminEmpty("没有指令卡，点「＋ 指令卡」新增。")}`;
+  const replyHtml=replyRows.map(({x,i})=>`<div class="cardrow" data-of-row="${i}" style="align-items:center;gap:6px">
+    <input type="checkbox" data-of-field="enabled" ${x.enabled?"checked":""} title="启用">
+    <select class="input" data-of-field="category" style="width:110px">${sel(x.category,["回应","求饶","表态"])}</select>
+    <input class="input grow" data-of-field="body" value="${esc(x.body)}" maxlength="60">
+    <button class="btn sm" data-of-act="up" data-i="${i}">↑</button><button class="btn sm" data-of-act="down" data-i="${i}">↓</button><button class="btn sm danger" data-of-act="del" data-i="${i}">删</button>
+  </div>`).join("");
+  $("#adOfficialCardsTable").innerHTML=`<div class="small muted">指令卡（主控用） ${ADM_OFFICIAL.cards.length} 条</div>${cardHtml||adminEmpty("没有指令卡，点「＋ 指令卡」新增。")}`;
+  $("#adOfficialRepliesTable").innerHTML=`<div class="small muted">回应卡（被控用） ${ADM_OFFICIAL.replies.length} 条</div>${replyHtml||adminEmpty("没有回应卡，点「＋ 回应卡」新增。")}`;
   $("#adOfficialLinesTable").innerHTML=`<div class="small muted">说一句 ${ADM_OFFICIAL.lines.length} 条</div>${lineHtml||adminEmpty("没有说一句，点「＋ 说一句」新增。")}`;
 }
 function bindOfficialEditor(){
-  [["#adOfficialCardsTable","card"],["#adOfficialLinesTable","line"]].forEach(([id,kind])=>{
+  [["#adOfficialCardsTable","card"],["#adOfficialRepliesTable","reply"],["#adOfficialLinesTable","line"]].forEach(([id,kind])=>{
     const el=$(id);if(!el)return;
     el.addEventListener("input",()=>{admOfficialCollect();admOfficialToText()});
     el.addEventListener("change",()=>{admOfficialCollect();admOfficialToText()});
     el.addEventListener("click",e=>{
       const b=e.target.closest("[data-of-act]");if(!b)return;
-      admOfficialCollect();const i=+b.dataset.i,arr=kind==="card"?ADM_OFFICIAL.cards:ADM_OFFICIAL.lines,act=b.dataset.ofAct;
+      admOfficialCollect();const i=+b.dataset.i,arr=kind==="card"?ADM_OFFICIAL.cards:kind==="reply"?ADM_OFFICIAL.replies:ADM_OFFICIAL.lines,act=b.dataset.ofAct;
       if(act==="del")arr.splice(i,1);
       else if(act==="up"&&i>0){const t=arr[i-1];arr[i-1]=arr[i];arr[i]=t}
       else if(act==="down"&&i<arr.length-1){const t=arr[i+1];arr[i+1]=arr[i];arr[i]=t}
@@ -2246,9 +2310,10 @@ function bindOfficialEditor(){
     });
   });
   $("#adOfficialAddCard").onclick=()=>{admOfficialCollect();ADM_OFFICIAL.cards.push({category:"继续",body:"",enabled:true});admOfficialRender();admOfficialToText()};
+  $("#adOfficialAddReply").onclick=()=>{admOfficialCollect();ADM_OFFICIAL.replies.push({category:"回应",body:"",enabled:true});admOfficialRender();admOfficialToText()};
   $("#adOfficialAddLine").onclick=()=>{admOfficialCollect();ADM_OFFICIAL.lines.push({zone:"说停用",category:"命令",body:"",enabled:true});admOfficialRender();admOfficialToText()};
   $("#adOfficialFilter").onchange=()=>{admOfficialCollect();admOfficialRender()};
-  $("#adOfficialSync").onclick=()=>{ADM_OFFICIAL.cards=admOfficialNormalize("card",parseAdCards($("#adCards").value));ADM_OFFICIAL.lines=admOfficialNormalize("line",parseAdLines($("#adLines").value));admOfficialRender();admOfficialToText();toast("已从文本同步到表格")};
+  $("#adOfficialSync").onclick=()=>{ADM_OFFICIAL.cards=admOfficialNormalize("card",parseAdCards($("#adCards").value));ADM_OFFICIAL.replies=admOfficialNormalize("reply",parseAdReplies($("#adReplies").value));ADM_OFFICIAL.lines=admOfficialNormalize("line",parseAdLines($("#adLines").value));admOfficialRender();admOfficialToText();toast("已从文本同步到表格")};
 }
 function setVal(id,v){const el=$(id);if(el)el.value=v==null?"":String(v)}
 let adminClicks=0,adminClickTimer=null;
@@ -2357,7 +2422,7 @@ function renderAdmin(){
   setVal("#adCheerPraise",(ch.praise||[]).join("\n"));setVal("#adCheerTease",(ch.tease||[]).join("\n"));setVal("#adCheerWatch",(ch.watch||[]).join("\n"));
   setVal("#adAnnouncements",(cfg.announcements||[]).map(a=>`${a.title||""}|${a.body||""}`).join("\n"));
   const off=S.admin.official||{};
-  admOfficialLoad(cfg.officialCards||off.cards,cfg.officialLines||off.lines);
+  admOfficialLoad(cfg.officialCards||off.cards,cfg.officialLines||off.lines,cfg.officialReplies||off.replies);
   const sp=cfg.sprint||SPRINT_DEFAULT;
   admSprintLoad(sp.copies||SPRINT_DEFAULT.copies);
   admFxLoad(cfg);
@@ -2390,6 +2455,7 @@ function collectAdminConfig(){
   cfg.announcements=parseAdAnnouncements($("#adAnnouncements").value);
   admOfficialCollect();admOfficialToText();
   cfg.officialCards=ADM_OFFICIAL.cards.filter(x=>x.enabled&&x.body).map(x=>({category:x.category,body:x.body}));
+  cfg.officialReplies=ADM_OFFICIAL.replies.filter(x=>x.enabled&&x.body).map(x=>({category:x.category,body:x.body}));
   cfg.officialLines=ADM_OFFICIAL.lines.filter(x=>x.enabled&&x.body).map(x=>({zone:x.zone,category:x.category,body:x.body}));
   const c=Object.assign({},SPRINT_DEFAULT,base.sprint||{});
   c.copies=admSprintCopies();
@@ -2419,9 +2485,9 @@ async function adminSave(publish){
   const j=await adminFetch("/api/admin/config",{method:"POST",body:{config:cfg,publish,note}});
   if(!j)return;
   const d=jdata(j),raw=d.config||cfg,eff=d.effective||(publish?raw:((S.admin.config&&S.admin.config.published)||{}));
-  if((d.officialIgnored||[]).length)toast((d.officialIgnored||[]).map(k=>k==="officialCards"?"官方指令卡":"官方说一句").join("、")+"为空，已保留原有内容");
+  if((d.officialIgnored||[]).length)toast((d.officialIgnored||[]).map(k=>k==="officialCards"?"官方指令卡":k==="officialReplies"?"官方回应卡":"官方说一句").join("、")+"为空，已保留原有内容");
   S.admin.config={published:eff,draft:null,version:d.version,publishedVersion:d.publishedVersion};
-  S.admin.official=d.official||S.admin.official||{cards:[],lines:[]};
+  S.admin.official=d.official||S.admin.official||{cards:[],lines:[],replies:[]};
   S.admin.version=d.version||S.admin.version;
   S.admin.editing=raw;S.admin.draft=publish?null:raw;
   if(publish){applyPublicConfig(Object.keys(eff||{}).length?eff:cfg);publicConfigVersion=S.admin.config.publishedVersion||S.admin.version}
@@ -2467,7 +2533,7 @@ function adminPreviewBody(cfg,mode){
       <div class="card" style="margin-top:10px"><h3>联机匹配</h3><div class="row wrap"><button class="btn primary big">开始匹配</button></div>
       <div class="small muted" style="margin-top:8px">${esc(txt("quickHint","点即发送，面板不会关。快捷语会随阶段整套更换。"))}</div></div>
       <div class="card" style="margin-top:10px"><h3>公告</h3>${(cfg.announcements||[]).map(a=>`<div class="small">${esc(a.title||"")} · ${esc(a.body||"")}</div>`).join("")||adminEmpty("暂无公告")}</div>
-      <div class="card" style="margin-top:10px"><h3>官方内容</h3><div class="small muted">指令卡 ${((off.cards||[]).length)} 条 · 说一句 ${((off.lines||[]).length)} 条</div></div>`;
+      <div class="card" style="margin-top:10px"><h3>官方内容</h3><div class="small muted">指令卡 ${((off.cards||[]).length)} 条 · 回应卡 ${((off.replies||[]).length)} 条 · 说一句 ${((off.lines||[]).length)} 条</div></div>`;
   }
   if(mode==="settlement"){
     const e=endingCopy("allowed","controller");
@@ -2558,7 +2624,7 @@ $("#adminLogout").onclick=()=>adminLogout();
 $("#adminMe").onclick=async()=>{await adminLoadSession();toast(msg("refreshed","已刷新身份"))};
 $("#adminHistoryBtn").onclick=()=>adminSwitchTab("history");
 $("#adminRollbackBtn").onclick=()=>adminRollback();
-$("#adLoadOfficial").onclick=()=>{const o=S.admin.official||{cards:[],lines:[]};admOfficialLoad(o.cards,o.lines);toast("已载入当前官方内容")};
+  $("#adLoadOfficial").onclick=()=>{const o=S.admin.official||{cards:[],lines:[],replies:[]};admOfficialLoad(o.cards,o.lines,o.replies);toast("已载入当前官方内容")};
 $("#adContentSearch").onclick=()=>{ADM_CONTENT.page=1;adminLoadContent()};
 $("#adUserSearch").onclick=()=>{ADM_USERS.page=1;adminLoadUsers()};
 $("#adReportReload").onclick=()=>{ADM_REPORTS.page=1;adminLoadReports()};
@@ -3308,6 +3374,7 @@ function applyEvent(ev){
     case "extend_requested": if(G){G.extendRequest={by:ev.actor,seconds:p.seconds,at:ev.at};onGameStateTouch(true);renderExtBanner()} break;
     case "extend_resolved": if(G){G.extendRequest=null;if(p.accepted&&R){R.plannedSeconds+=p.seconds||0}onGameStateTouch(true);renderExtBanner()} break;
     case "card_sent": onCardSent(p,ev); break;
+    case "reply_sent": onReplySent(p,ev); break;
     case "line_sent": onLineSent(p,ev); break;
     case "holder_almost": if(G){G.counters=p.counters||G.counters;G.almostFlag=true;sysChat("TA 我快到了！");onGameStateTouch(true)} break;
     case "holder_held": if(G){G.counters=p.counters||G.counters;sysChat("TA 忍住了");onGameStateTouch()} break;
@@ -3915,7 +3982,7 @@ function stageSubFor(G){
 function updateGameTexts(){
   const G=S.game,R=S.room;if(!G||!R)return;
   const role=myRole(),sprint=!!(G.sprint&&G.sprint.active),stopped=G.stage==="停";
-  if(sprint){const lb=$("#lineBubble");if(lb)lb.style.display="none"}
+  ["#sayTa","#specSayTa"].forEach(s=>{const el=$(s);if(el)el.classList.toggle("sprint",sprint)});
   const word=stageWordFor(G,role);
   if($("#bigWord").textContent!==word)$("#bigWord").textContent=word;
   $("#stageSub").textContent=stageSubFor(G);
@@ -4149,8 +4216,9 @@ function holderPanelHTML(){
         `:`
           <button class="btn primary wide holdbtn ${G.sprint&&G.sprint.active?"almost-hot":""}" id="hAlmost" ${G.almostFlag?'disabled':""}>${G.almostFlag?"已经告诉 TA 了":"我快到了"}</button>
           <button class="btn" id="hPlead">求你让我去</button>
-          <button class="btn" id="hLines">说一句</button>
         `}
+        <button class="btn" id="hReply">回应卡</button>
+        <button class="btn" id="hLines">说一句</button>
         <button class="btn" id="hSafety">不舒服，先停</button>
       </div>
       <div class="small muted" id="hFloat" style="margin-top:9px">${G.almostFlag?"已经告诉 TA 了，等 TA 决定":""}</div>
@@ -4186,6 +4254,7 @@ function bindHolderPanel(){
   };
   const safety=$("#hSafety");if(safety)safety.onclick=requestPause;
   const lines=$("#hLines");if(lines)lines.onclick=()=>openLinePanel("holder");
+  const reply=$("#hReply");if(reply)reply.onclick=()=>openReplyPanel();
   const go=$("#hGo");if(go)go.onclick=()=>{S.grantConfirm=true;renderRolePanels()};
   const go2=$("#hGo2");if(go2)go2.onclick=async()=>{let j=await roomAction("holder.confirm_go",{confirmToken:S.grantToken||"confirm"});if(!j.ok&&j.error&&j.error.code==="CONFIRM_REQUIRED"){S.grantToken=(j.error.confirmToken)||"confirm";j=await roomAction("holder.confirm_go",{confirmToken:S.grantToken})}};
   const wait=$("#hWait");if(wait)wait.onclick=()=>{S.decisionClosed=true;renderRolePanels()};
@@ -4236,7 +4305,7 @@ async function requestPause(){
 /* ---------- 对局顶栏与公屏 ---------- */
 $("#gLeaveBtn").onclick=()=>leaveRoom();
 $("#gCoverBtn").onclick=()=>$("#cover").classList.add("open");
-$("#gSoundBtn").onclick=()=>{S.settings.soundOn=!S.settings.soundOn;saveSettings();if(S.settings.soundOn){sfxUnlock();tipBlip()}toast(S.settings.soundOn?"声音开":"声音关")};
+$("#gSoundBtn").onclick=()=>{S.settings.soundOn=!S.settings.soundOn;saveSettings();if(S.settings.soundOn){sfxUnlock();tipBlip()}toast(S.settings.soundOn?"声音开 · 听不见请关掉手机静音开关":"声音关")};
 $("#gPauseBtn").onclick=requestPause;
 $("#gHeartBtn").onclick=async()=>{const peer=peerMember();if(!peer)return;const j=await api("/api/friend-identity",{method:"POST",body:{op:"heart.send",targetUserId:peer.guestId}});toast(j.ok?"心动发出去啦":j.error.message)};
 $("#gChatSend").onclick=()=>sendChat($("#gChatInput"));
@@ -4278,31 +4347,57 @@ function openQuickPanel(){
   $$("#modalBox [data-q]").forEach(b=>b.onclick=async()=>{b.disabled=true;await roomAction("chat.quick",{text:b.dataset.q});b.disabled=false});
   });
 }
-function drainCardFlash(){
-  if(onCardSent._busy)return;
-  const wait=Math.max(0,800-(Date.now()-(onCardSent._last||0)));
-  if(wait){onCardSent._busy=true;setTimeout(()=>{onCardSent._busy=false;drainCardFlash()},wait);return}
-  const body=(onCardSent._q||[]).shift();if(!body)return;
-  showQuickFlash(body);
-  onCardSent._last=Date.now();onCardSent._busy=true;
-  setTimeout(()=>{onCardSent._busy=false;drainCardFlash()},840);
+/* 舞台「你说 / TA 说」：按发送者路由，自己发的小字靠边，对方发的大字居中。
+   旁观端没有「你」，按角色标主控说/被控说，主控内容大、被控内容小。 */
+function stageSay(body,ev,p){
+  if(!body)return;
+  const spec=S.view==="spectator";
+  const mine=!spec&&ev&&ev.actor===myId();
+  const role=(p&&p.role)||(p&&p.audience)||"";
+  let big,label;
+  if(spec){big=role!=="holder";label=role==="holder"?"被控说":"主控说"}
+  else if(mine){big=false;label="你说"}
+  else{big=true;label="TA 说"}
+  const el=$(spec?(big?"#specSayTa":"#specSayMe"):(big?"#sayTa":"#sayMe"));
+  if(!el)return;
+  el.querySelector(".who").textContent=label;
+  el.querySelector(".txt").textContent=body;
+  const live=spec?S.specGame:S.game;
+  el.classList.toggle("sprint",!!(live&&live.sprint&&live.sprint.active));
+  el.classList.remove("show");void el.offsetWidth;el.classList.add("show");
+  clearTimeout(el._sayT);
+  el._sayT=setTimeout(()=>el.classList.remove("show"),big?6000:3000);
+  if(big)tipBlip();else tone(660,660,.07,"sine",.07);
+  return {mine,big,label};
 }
+function localSay(body){ /* 发送成功本地先显示你说，防轮询竞态吞掉自己的事件 */
+  stageSay._local={body,at:Date.now()};
+  stageSay(body,{actor:myId()},{role:myRole()});
+}
+function isLocalEcho(body,mine){return mine&&stageSay._local&&stageSay._local.body===body&&Date.now()-stageSay._local.at<4000}
 function onCardSent(p,ev){
   const body=p.body||(p.card&&p.card.body)||p.text||"";
-  const src=p.source==="imported"?"TA · TA 带来的卡":p.source==="created"?"TA · TA 自己写的":"TA 的指令";
-  sysChat(`${src}：${body}`);
-  const live=S.view==="spectator"?S.specGame:S.game;
-  if((S.view==="game"||S.view==="spectator")&&!(live&&live.sprint&&live.sprint.active)){
-    onCardSent._q=onCardSent._q||[];if(onCardSent._q.length>=3)onCardSent._q.shift();onCardSent._q.push(body);drainCardFlash();
-  }
-  speak(body);
+  const mine=ev&&ev.actor===myId();
+  if(isLocalEcho(body,mine))return;
+  sysChat(`${mine?"你":"TA"} 的指令：${body}`);
+  stageSay(body,ev,p);
+  if(!mine)speak(body);
+}
+function onReplySent(p,ev){
+  const body=p.body||p.text||"";
+  const mine=ev&&ev.actor===myId();
+  if(isLocalEcho(body,mine))return;
+  sysChat(`${mine?"你":"TA"} 的回应：${body}`);
+  stageSay(body,ev,p);
+  if(!mine)speak(body);
 }
 function onLineSent(p,ev){
   const body=p.body||p.text||"";
-  sysChat(body);
-  const b=$("#lineBubble");b.textContent=body;b.style.display="block";
-  clearTimeout(onLineSent._t);onLineSent._t=setTimeout(()=>b.style.display="none",6500);
-  if(ev.actor!==myId())speak(body);
+  const mine=ev&&ev.actor===myId();
+  if(isLocalEcho(body,mine))return;
+  sysChat(`${mine?"你说":"TA 说"}：${body}`);
+  stageSay(body,ev,p);
+  if(!mine)speak(body);
 }
 /* ---------- 指令卡 / 说一句面板 ---------- */
 let cardPool=null;
@@ -4334,9 +4429,36 @@ async function openCardPanel(){
   const grid=$("#cardGrid");
   function draw(){const list=items.filter(x=>x.category===cur);
     grid.innerHTML=list.length?list.map(x=>`<div class="cardrow"><div class="body">${esc(x.body)}<div class="phasehint">发出去灯换到这里 → ${esc(catPhase(x.category)||"")}</div></div><button class="btn sm primary" data-send="${esc(x.id)}">发</button></div>`).join(""):`<div class="small muted">这一类暂时没有卡。</div>`;
-    grid.querySelectorAll("[data-send]").forEach(b=>b.onclick=async()=>{const item=items.find(x=>x.id===b.dataset.send);const params=item._deckId?{deckId:item._deckId,cardIndex:items.filter(y=>y._deckId===item._deckId).indexOf(item)}:{cardId:item.id};const j=await roomAction("card.send",params);if(j.ok)closeModal()});
+    grid.querySelectorAll("[data-send]").forEach(b=>b.onclick=async()=>{const item=items.find(x=>x.id===b.dataset.send);const params=item._deckId?{deckId:item._deckId,cardIndex:items.filter(y=>y._deckId===item._deckId).indexOf(item)}:{cardId:item.id};const j=await roomAction("card.send",params);if(j.ok){localSay(item.body);closeModal()}});
   }
   $$("#cardTabs button").forEach(b=>b.onclick=()=>{cur=b.dataset.v;$$("#cardTabs button").forEach(x=>x.classList.toggle("on",x===b));draw()});
+  draw();
+  });
+}
+let replyPool=null;
+async function ensureReplyPool(){
+  /* 每次打开都拉最新官方回应卡，后台发布后被控立刻能用 */
+  let items=(await inUseDecks("reply")).reduce((a,d)=>a.concat(d.items.map(x=>Object.assign({},x,{_deckId:d.id,_mine:!!d.isMine}))),[]);
+  if(!items.length){items=[
+    {body:"听到了，我跟着你的节奏。",category:"回应"},{body:"好，我不动，等你说。",category:"回应"},
+    {body:"求你了，让我动一下……",category:"求饶"},{body:"我真的快忍不住了。",category:"求饶"},
+    {body:"我忍住了，你夸夸我。",category:"表态"},{body:"我听你的，你说了算。",category:"表态"}
+  ].map((x,i)=>Object.assign({id:"off-reply-"+i},x))}
+  replyPool=items;return items;
+}
+async function openReplyPanel(){
+  const items=await ensureReplyPool();
+  const cats=["回应","求饶","表态"];let cur="回应";
+  openModal(`<h3>回应卡</h3>
+  <div class="tabs" id="replyTabs">${cats.map(c=>`<button data-v="${c}" class="${c===cur?"on":""}">${c} ${items.filter(x=>x.category===c).length}</button>`).join("")}</div>
+  <div class="small muted" style="margin-bottom:8px">点即发送，TA 的舞台上会大字显示。只显示在用的回应卡组。</div>
+  <div id="replyGrid" style="max-height:46vh;overflow-y:auto"></div>`,()=>{
+  const grid=$("#replyGrid");
+  function draw(){const list=items.filter(x=>x.category===cur);
+    grid.innerHTML=list.length?list.map(x=>`<div class="cardrow"><div class="body">${esc(x.body)}</div><button class="btn sm primary" data-send="${esc(x.id)}">发</button></div>`).join(""):`<div class="small muted">这一类暂时没有回应卡。</div>`;
+    grid.querySelectorAll("[data-send]").forEach(b=>b.onclick=async()=>{const item=items.find(x=>x.id===b.dataset.send);const params=item._deckId?{deckId:item._deckId,cardIndex:items.filter(y=>y._deckId===item._deckId).indexOf(item)}:{cardId:item.id};const j=await roomAction("reply.send",params);if(j.ok){localSay(item.body);closeModal()}});
+  }
+  $$("#replyTabs button").forEach(b=>b.onclick=()=>{cur=b.dataset.v;$$("#replyTabs button").forEach(x=>x.classList.toggle("on",x===b));draw()});
   draw();
   });
 }
@@ -4353,10 +4475,10 @@ async function openLinePanel(role){
   <div class="row" style="margin-top:9px"><button class="btn sm" id="lineImport2">输入说一句码</button><button class="btn sm ghost" id="lineShuffle">换一换</button></div>`,()=>{
   const grid=$("#lineGrid");
   function draw(){const list=lines.filter(x=>(x.category||"撩一下")===cur);grid.innerHTML=list.length?list.map(x=>`<div class="cardrow"><div class="body">${esc(x.body)}</div><button class="btn sm primary" data-lsend="${esc(x.body)}">发</button></div>`).join(""):`<div class="small muted">这一类还没有句子。</div>`;
-    grid.querySelectorAll("[data-lsend]").forEach(b=>b.onclick=async()=>{const j=await roomAction("line.send",{customText:b.dataset.lsend});if(j.ok)closeModal()})}
+    grid.querySelectorAll("[data-lsend]").forEach(b=>b.onclick=async()=>{const j=await roomAction("line.send",{customText:b.dataset.lsend});if(j.ok){localSay(b.dataset.lsend);closeModal()}})}
   $$("#lineTabs button").forEach(b=>b.onclick=()=>{cur=b.dataset.v;$$("#lineTabs button").forEach(x=>x.classList.toggle("on",x===b));draw()});
   draw();
-  $("#lineSendCustom").onclick=async()=>{const t=$("#lineCustom").value.trim();if(!t)return;const j=await roomAction("line.send",{customText:t});if(j.ok)$("#lineCustom").value=""};
+  $("#lineSendCustom").onclick=async()=>{const t=$("#lineCustom").value.trim();if(!t)return;const j=await roomAction("line.send",{customText:t});if(j.ok){localSay(t);$("#lineCustom").value=""}};
   $("#lineSave").onclick=async()=>{const t=$("#lineCustom").value.trim();if(!t)return;toast("先在「说一句管理」里选好句集，再回来存");};
   $("#lineImport2").onclick=()=>{closeModal();importDeck("line")};
   $("#lineShuffle").onclick=()=>{lines.sort(()=>Math.random()-.5);draw()};
@@ -4497,7 +4619,7 @@ $$("#cheerTabs button").forEach(b=>b.onclick=()=>{cheerGroup=b.dataset.g||"prais
 renderCheerRow();
 $("#dmkSend").onclick=async()=>{const t=$("#dmkInput").value.trim();if(!t)return;const j=await roomAction("danmaku.send",{text:t});if(j.ok)$("#dmkInput").value=""};
 $("#dmkInput").addEventListener("keydown",e=>{if(e.key==="Enter")$("#dmkSend").click()});
-$("#specSound").onclick=function(){S.settings.soundOn=!S.settings.soundOn;saveSettings();if(S.settings.soundOn){sfxUnlock();tipBlip()}this.textContent=S.settings.soundOn?"声音开":"声音关"};
+$("#specSound").onclick=function(){S.settings.soundOn=!S.settings.soundOn;saveSettings();if(S.settings.soundOn){sfxUnlock();tipBlip()}this.textContent=S.settings.soundOn?"声音开":"声音关";toast(S.settings.soundOn?"声音开 · 听不见请关掉手机静音开关":"声音关")};
 $("#specCover").onclick=()=>$("#cover").classList.add("open");
 $("#specHintSound").onchange=e=>{S.settings.tipSound=e.target.checked;saveSettings()};
 $("#specWaitlist").onclick=async()=>{
