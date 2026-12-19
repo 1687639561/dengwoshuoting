@@ -1438,7 +1438,7 @@ const S={
     savedSettings,
     {sprint:Object.assign({},SPRINT_DEFAULT,savedSettings.sprint||{},{effects:Object.assign({},SPRINT_DEFAULT.effects,(savedSettings.sprint||{}).effects||{})})}),
 };
-function saveSettings(){localStorage.setItem(LS.set,JSON.stringify(S.settings));document.body.classList.toggle("simple",!!S.settings.simple);$("#tbSimple").textContent=S.settings.simple?"简洁 · 开":"简洁";$("#gSoundBtn")&&($("#gSoundBtn").textContent=S.settings.soundOn?"声音开":"声音关")}
+function saveSettings(){localStorage.setItem(LS.set,JSON.stringify(S.settings));document.body.classList.toggle("simple",!!S.settings.simple);$("#tbSimple").textContent=S.settings.simple?"简洁 · 开":"简洁";$("#gSoundBtn")&&($("#gSoundBtn").textContent=S.settings.soundOn?"声音开":"声音关");try{l2dPushFx()}catch(e){}}
 const sprintCfg=()=>{
   const pub=(S.adminConfig&&S.adminConfig.sprint)||null;
   const base=Object.assign({},SPRINT_DEFAULT,pub||{});
@@ -1607,12 +1607,81 @@ const myMember=()=>{if(!S.room)return null;return S.room.members.find(m=>m.guest
 const myRole=()=>{const m=myMember();return m?m.role:null};
 
 /* ================= 声音（WebAudio） ================= */
-let AC=null;
-function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(AC&&AC.state==="suspended")AC.resume();return AC}
-function blip(freq=880,dur=.07,type="sine",gain=.12,when=0){if(!S.settings.soundOn)return;const c=ac();if(!c)return;const t=c.currentTime+when;const o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);o.connect(g).connect(c.destination);o.start(t);o.stop(t+dur+.02)}
-function beatTick(){if(S.settings.beatSound)blip(1250,.045,"square",.05)}
-function tipBlip(){if(S.settings.tipSound){blip(740,.09,"sine",.1);blip(1180,.1,"sine",.08,.07)}}
-function heartbeat(){if(!S.settings.heartbeat)return;blip(58,.16,"sine",.5);blip(50,.13,"sine",.38,.17)}
+let AC=null,ACMaster=null,ACNoise=null,beatCount=0;
+function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();
+  ACMaster=AC.createGain();ACMaster.gain.value=.9;
+  const comp=AC.createDynamicsCompressor();comp.threshold.value=-18;comp.ratio.value=8;
+  ACMaster.connect(comp);comp.connect(AC.destination);
+  ACNoise=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);
+  const d=ACNoise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+}catch(e){}}if(AC&&AC.state==="suspended")AC.resume();return AC}
+/* iOS/安卓浏览器要求用户手势后才能出声：第一次点按就解锁，之后节拍/音效才真的响。
+   旧版只在节拍回调里建 AudioContext（非手势），手机上一直挂起=没声音。 */
+function sfxUnlock(){if(!S.settings.soundOn)return;const c=ac();if(c&&c.state==="suspended")c.resume()}
+["pointerdown","touchend","click","keydown"].forEach(ev=>window.addEventListener(ev,sfxUnlock,{capture:true,passive:true}));
+function sfxReady(){const c=ac();return (c&&c.state==="running")?c:null}
+function tone(f0,f1,dur,type,gain,when=0){if(!S.settings.soundOn)return;const c=sfxReady();if(!c)return;
+  const t=c.currentTime+when,o=c.createOscillator(),g=c.createGain();
+  o.type=type;o.frequency.setValueAtTime(Math.max(20,f0),t);
+  o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(gain,t+.005);
+  g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(g);g.connect(ACMaster);o.start(t);o.stop(t+dur+.03)}
+function noiseHit(dur,gain,f0,f1,type="bandpass",q=1,when=0,attack=.004){if(!S.settings.soundOn)return;const c=sfxReady();if(!c)return;
+  const t=c.currentTime+when,src=c.createBufferSource();src.buffer=ACNoise;src.loop=true;
+  const fl=c.createBiquadFilter();fl.type=type;fl.Q.value=q;
+  fl.frequency.setValueAtTime(f0,t);fl.frequency.exponentialRampToValueAtTime(Math.max(30,f1),t+dur);
+  const g=c.createGain();g.gain.setValueAtTime(.0001,t);
+  g.gain.exponentialRampToValueAtTime(gain,t+attack);
+  g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  src.connect(fl);fl.connect(g);g.connect(ACMaster);src.start(t);src.stop(t+dur+.03)}
+function blip(freq=880,dur=.07,type="sine",gain=.12,when=0){tone(freq,freq,dur,type,gain,when)}
+function l2dModeOf(surface){try{return !!(surface&&L2D_SURFACES[surface]&&L2D_SURFACES[surface].mode==="live2d")}catch(e){return false}}
+function beatTick(ctx,surface){if(!S.settings.beatSound)return;ctx=ctx||{};beatCount++;
+  const accent=beatCount%4===1,prog=clamp((ctx.progress||0)/100,0,1),l2d=l2dModeOf(surface);
+  /* 低频重拍（手机扬声器也听得见）+ 高频拍点；Live2D 舞台时主站只留软重拍，
+     拍点让给 Live2D 的深插声，避免两条时钟错相位打架 */
+  tone(152,52,.17,"sine",(accent?.52:.36)*(.72+prog*.55)*(l2d?.42:1));
+  if(!l2d)tone(1950,1450,.04,"triangle",ctx.sprint?.11:.07);
+  if(ctx.sprint)noiseHit(.08,.10,6800,4600,"highpass",.7)}
+function tipBlip(){if(S.settings.tipSound){tone(740,740,.1,"sine",.16);tone(1180,1180,.12,"sine",.13,.08)}}
+function heartbeat(){if(!S.settings.heartbeat)return;
+  tone(66,42,.19,"sine",.68);tone(190,95,.07,"sine",.20);
+  tone(58,40,.16,"sine",.52,.20);tone(170,88,.06,"sine",.15,.20)}
+function sprintCue(on){if(on){noiseHit(.55,.15,480,3900,"bandpass",2.2);tone(215,665,.48,"sawtooth",.045)}
+  else tone(520,175,.42,"sine",.13)}
+function stopCue(){tone(392,392,.13,"sine",.17);tone(262,262,.2,"sine",.17,.13)}
+function climaxCue(){noiseHit(.7,.22,900,2600,"bandpass",1.1);
+  [660,880,1175,1568].forEach((f,i)=>tone(f,f,.34,"sine",.13,i*.09));
+  tone(140,50,.3,"sine",.55);tone(140,50,.3,"sine",.45,.16);tone(140,50,.36,"sine",.4,.34)}
+/* Live2D iframe 把深插/抽出/喘息/高潮事件发回父页面播放：
+   父页面已被用户点按解锁，iframe 自己在 iOS 上没手势就出不了声 */
+function l2dSfx(kind,strength){const s=clamp(strength||1,.3,1.8),r=.92+Math.random()*.16;
+  if(kind==="deep"){noiseHit(.115,.52*s,1150*r,320,"bandpass",1.05);
+    tone(138,54,.15,"sine",.52*s);tone(640*r,185,.095,"sine",.24*s)}
+  else if(kind==="pull"){noiseHit(.17,.21*s,420,1180*r,"bandpass",2.3);tone(335,630*r,.14,"sine",.085*s)}
+  else if(kind==="voice"){noiseHit(.36,.105,780*r,505,"bandpass",1.35,0,.13);
+    tone(545*r,385,.3,"sine",.035,0)}
+  else if(kind==="climax"){climaxCue();
+    noiseHit(.13,.55,1200,320,"bandpass",1,.14);noiseHit(.13,.48,1100,300,"bandpass",1,.3)}
+  else if(kind==="pose"||kind==="tip")tone(520,765,.1,"triangle",.11);
+  else if(kind==="sprintOn")sprintCue(true);
+  else if(kind==="sprintOff")sprintCue(false)}
+/* 对局状态转换音效：冲刺进出、停（心跳）、阶段变化、进度到顶 */
+const sfxPrev={};
+function sfxWatch(key,st){const p=sfxPrev[key];const now=performance.now();
+  if(p){
+    if(st.sprint&&!p.sprint)sprintCue(true);
+    else if(!st.sprint&&p.sprint&&!st.stopped)sprintCue(false);
+    if(st.stopped&&!p.stopped){stopCue();heartbeat();st._hb=now}
+    else if(st.stopped&&now-(p._hb||0)>1100){heartbeat();st._hb=now}
+    else if(!st.stopped&&p.stopped)tipBlip();
+    else if(st.stage&&p.stage&&st.stage!==p.stage&&!st.sprint&&!p.sprint)tipBlip();
+    if((p.progress||0)<99.5&&(st.progress||0)>=99.5&&!l2dModeOf(key))climaxCue();
+  }
+  if(st._hb===undefined)st._hb=p?p._hb:0;
+  sfxPrev[key]=st}
+window.__sfx={state:()=>AC?AC.state:"none",beatTick,l2dSfx,unlock:sfxUnlock};
 function speak(text){if(!S.settings.tts||!("speechSynthesis" in window))return;try{const u=new SpeechSynthesisUtterance(text);u.lang="zh-CN";u.rate=1.02;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 function vibrate(p){if(S.settings.vibrate&&navigator.vibrate)try{navigator.vibrate(p)}catch(e){}}
 
@@ -3449,7 +3518,7 @@ function makeStage(els,onBeat){
     else{dots.classList.remove("off");
       if(!st.beatNext||Math.abs(st.bpm-ctx.bpm)>0.5){if(!st.beatNext)st.beatNext=now+60000/ctx.bpm}
       st.bpm=ctx.bpm;const T=60000/ctx.bpm;
-      while(now>=st.beatNext){st.idx=(st.idx+1)%5;st.pulse=1;st.beatNext+=T;if(st.beatNext<now)st.beatNext=now+T;if(onBeat)onBeat()}
+      while(now>=st.beatNext){st.idx=(st.idx+1)%5;st.pulse=1;st.beatNext+=T;if(st.beatNext<now)st.beatNext=now+T;if(onBeat)onBeat(ctx)}
       st.phase=((1-(st.beatNext-now)/T)%1+1)%1;
       [...dots.children].forEach((d,i)=>d.classList.toggle("lit",i===st.idx));
       st.pulse*=Math.exp(-dt*3.2);
@@ -3463,9 +3532,9 @@ function makeStage(els,onBeat){
   /* 当前拍内的相位 0-1（用于跟 BPM 时钟同步的动效）；无节拍时返回 -1 */
   beatPhase(){const s=this.beatState();return s?s.phase:-1}};
 }
-const gameStage=makeStage({base:$("#stageBase"),spots:[$("#spot1"),$("#spot2"),$("#spot3")],word:$("#bigWord"),dots:$("#beatDots")},()=>{beatTick();if(S.settings.vibrate)vibrate(12)});
-const specStage=makeStage({base:$("#specBase"),spots:[$("#sspot1"),$("#sspot2"),$("#sspot3")],word:$("#specWord"),dots:$("#specDots")},null);
-const soloStage=makeStage({base:$("#soloBase"),spots:[$("#solospot1"),$("#solospot2"),$("#solospot3")],word:$("#soloWord"),dots:$("#soloDots")},()=>{beatTick()});
+const gameStage=makeStage({base:$("#stageBase"),spots:[$("#spot1"),$("#spot2"),$("#spot3")],word:$("#bigWord"),dots:$("#beatDots")},ctx=>{beatTick(ctx,"game");if(S.settings.vibrate)vibrate(12)});
+const specStage=makeStage({base:$("#specBase"),spots:[$("#sspot1"),$("#sspot2"),$("#sspot3")],word:$("#specWord"),dots:$("#specDots")},ctx=>{beatTick(ctx,"spec")});
+const soloStage=makeStage({base:$("#soloBase"),spots:[$("#solospot1"),$("#solospot2"),$("#solospot3")],word:$("#soloWord"),dots:$("#soloDots")},ctx=>{beatTick(ctx,"solo")});
 
 /* ---------- 单 Kick 光影层：所有效果由 beatPhase 驱动 ---------- */
 function makeKickFx(stage){
@@ -3741,11 +3810,13 @@ function l2dPost(surf,msg){
 }
 function l2dPushFx(){
   const fx=l2dStageCfg().fx;
-  Object.values(L2D_SURFACES).forEach(surf=>{if(surf.frame)l2dPost(surf,Object.assign({type:"l2d-fx"},fx))});
+  Object.values(L2D_SURFACES).forEach(surf=>{if(surf.frame)l2dPost(surf,Object.assign({type:"l2d-fx",sound:!!S.settings.soundOn},fx))});
 }
 window.__l2dPushFx=l2dPushFx;
 window.addEventListener("message",e=>{
-  if(e.origin!==location.origin||!e.data||e.data.type!=="l2d-ready")return;
+  if(e.origin!==location.origin||!e.data)return;
+  if(e.data.type==="l2d-sfx"){if(S.settings.soundOn)l2dSfx(e.data.kind,e.data.strength);return}
+  if(e.data.type!=="l2d-ready")return;
   Object.values(L2D_SURFACES).forEach(surf=>{
     if(surf.frame&&e.source===surf.frame.contentWindow){surf.ready=true;surf.lastState="";l2dPushFx()}
   });
@@ -3799,6 +3870,7 @@ function rafLoop(ts){
     gameStage.update(dt,{bpm:sprint?240:G.bpm,stopped,progress:displayProgress(),sprint,simple:S.settings.simple});
     drawKickFx(gameKickFx,gameStage.beatState(),currentStageStyle(sprint?240:G.bpm),{sprint,stopped});
     drawStageFx(gameStageFx,gameStage,{bpm:sprint?240:G.bpm,stopped,progress:displayProgress(),sprint});
+    sfxWatch("game",{sprint,stopped,progress:L.progress,stage:G.stage});
     updateSprintFx(gameFx,G,sprint);
     updateEbbRock(G,stopped);
     updateEdgeGlow(displayProgress());
@@ -3811,6 +3883,7 @@ function rafLoop(ts){
     specStage.update(dt,{bpm:sprint?240:G.bpm,stopped,progress:G.displayProgress??G.progress??0,sprint,simple:S.settings.simple});
     drawKickFx(specKickFx,specStage.beatState(),currentStageStyle(sprint?240:G.bpm),{sprint,stopped});
     drawStageFx(specStageFx,specStage,{bpm:sprint?240:G.bpm,stopped,progress:G.displayProgress??G.progress??0,sprint});
+    sfxWatch("spec",{sprint,stopped,progress:G.displayProgress??G.progress??0,stage:G.stage});
     updateSprintFx(specFx,G,sprint);
     if(now-uiTick>250){uiTick=now;updateSpecTexts()}
   }else if(S.adminPreview){
@@ -3818,6 +3891,7 @@ function rafLoop(ts){
   }else if(S.view==="solo"&&SOLO.active){
     l2dEnsure("solo","solo:"+SOLO.startAt);
     l2dPushState("solo",{bpm:SOLO.bpm,sprint:false,stopped:SOLO.stopped,progress:SOLO.progress});
+    sfxWatch("solo",{sprint:false,stopped:SOLO.stopped,progress:SOLO.progress,stage:SOLO.stopped?"停":"继续"});
     soloStage.update(dt,{bpm:SOLO.stopped?0:SOLO.bpm,stopped:SOLO.stopped,progress:SOLO.progress,sprint:false,simple:S.settings.simple});
     drawKickFx(soloKickFx,soloStage.beatState(),currentStageStyle(SOLO.bpm),{stopped:SOLO.stopped});
     drawStageFx(soloStageFx,soloStage,{bpm:SOLO.bpm,stopped:SOLO.stopped,progress:SOLO.progress,sprint:false});
@@ -4162,7 +4236,7 @@ async function requestPause(){
 /* ---------- 对局顶栏与公屏 ---------- */
 $("#gLeaveBtn").onclick=()=>leaveRoom();
 $("#gCoverBtn").onclick=()=>$("#cover").classList.add("open");
-$("#gSoundBtn").onclick=()=>{S.settings.soundOn=!S.settings.soundOn;saveSettings();toast(S.settings.soundOn?"声音开":"声音关")};
+$("#gSoundBtn").onclick=()=>{S.settings.soundOn=!S.settings.soundOn;saveSettings();if(S.settings.soundOn){sfxUnlock();tipBlip()}toast(S.settings.soundOn?"声音开":"声音关")};
 $("#gPauseBtn").onclick=requestPause;
 $("#gHeartBtn").onclick=async()=>{const peer=peerMember();if(!peer)return;const j=await api("/api/friend-identity",{method:"POST",body:{op:"heart.send",targetUserId:peer.guestId}});toast(j.ok?"心动发出去啦":j.error.message)};
 $("#gChatSend").onclick=()=>sendChat($("#gChatInput"));
@@ -4423,7 +4497,7 @@ $$("#cheerTabs button").forEach(b=>b.onclick=()=>{cheerGroup=b.dataset.g||"prais
 renderCheerRow();
 $("#dmkSend").onclick=async()=>{const t=$("#dmkInput").value.trim();if(!t)return;const j=await roomAction("danmaku.send",{text:t});if(j.ok)$("#dmkInput").value=""};
 $("#dmkInput").addEventListener("keydown",e=>{if(e.key==="Enter")$("#dmkSend").click()});
-$("#specSound").onclick=function(){S.settings.soundOn=!S.settings.soundOn;saveSettings();this.textContent=S.settings.soundOn?"声音开":"声音关"};
+$("#specSound").onclick=function(){S.settings.soundOn=!S.settings.soundOn;saveSettings();if(S.settings.soundOn){sfxUnlock();tipBlip()}this.textContent=S.settings.soundOn?"声音开":"声音关"};
 $("#specCover").onclick=()=>$("#cover").classList.add("open");
 $("#specHintSound").onchange=e=>{S.settings.tipSound=e.target.checked;saveSettings()};
 $("#specWaitlist").onclick=async()=>{
