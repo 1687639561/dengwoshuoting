@@ -680,134 +680,152 @@ input[type=range].tempo::-moz-range-thumb{width:44px;height:44px}
 </style>
 
 <style id="live-layout">
-/* ===== 直播布局（后台「布局设置」切换，默认原版；原版模式本层不生效） =====
-   只重排现有 DOM：舞台上半屏 / 节奏整条 / 聊天+退潮+右侧键 / 底部栏。功能控件一个不少。 */
+/* ===== 直播布局返工（后台「布局设置」切换，默认原版；原版模式本层不生效） =====
+   舞台全宽上半屏 / 节奏两行 / 聊天贴底 / 退潮条在喝彩左边 / 右下圆形键。
+   次要功能（加时·定时/说一句/表情/安全暂停/遮住/计数/冲刺设置/力度/自动节奏）
+   收进「更多」菜单，画面只留效果图元素。 */
 .ll-avatar,.ll-speccount{display:none}
 .cp-fast{display:none}
-body.ll-game,body.ll-spec,body.ll-solo{--ll-stage:44dvh;--ll-rhythm:138px;--ll-bottom:62px;
+body.ll-game,body.ll-spec,body.ll-solo{--ll-stage:52dvh;--ll-rhythm:104px;--ll-bottom:62px;
   --ll-chath:calc(100dvh - var(--ll-stage) - var(--ll-rhythm))}
 body.ll-game #topbar,body.ll-spec #topbar,body.ll-solo #topbar,
 body.ll-game #botnav,body.ll-spec #botnav,body.ll-solo #botnav,
 body.ll-game #appFooter,body.ll-spec #appFooter,body.ll-solo #appFooter{display:none!important}
 /* ---------- 对局 ---------- */
-body.ll-game #gameWrap>main.view{max-width:540px;height:100dvh;padding:0;position:relative;overflow:hidden;margin:0 auto}
+body.ll-game #gameWrap>main.view{width:100%;max-width:540px;height:100dvh;padding:0;position:relative;overflow:hidden;margin:0 auto}
 body.ll-game #gameWrap .gamegrid{display:block}
 body.ll-game #extBannerGame{position:absolute;top:var(--ll-stage);left:0;right:0;z-index:35}
-body.ll-game #stageBox{position:absolute;top:0;left:0;right:0;height:var(--ll-stage);min-height:0;border-radius:0;margin:0;z-index:18;overflow:visible}
-body.ll-game #stageBox .inner{padding:10px 12px}
-body.ll-game .ll-avatar{display:inline-flex;width:34px;height:34px;border-radius:50%;flex:none;
-  background:linear-gradient(135deg,#ff8fb0,#a4133c);color:#fff;font-weight:700;font-size:13px;
+/* 舞台全宽：390 视口即 390 宽，Live2D iframe 同样全宽不裁切不左移 */
+body.ll-game #stageBox{position:absolute;top:0;left:0;right:0;width:100%;height:var(--ll-stage);min-height:0;border-radius:0;margin:0;z-index:18;overflow:hidden}
+body.ll-game #stageBox .inner{padding:10px 12px;height:100%;min-height:0;box-sizing:border-box}
+body.ll-game #stageBox .l2d-frame{inset:0;width:100%;height:100%;left:0;right:0}
+body.ll-game .ll-avatar{display:inline-flex;width:38px;height:38px;border-radius:50%;flex:none;
+  background:linear-gradient(135deg,#ff8fb0,#a4133c);color:#fff;font-weight:700;font-size:14px;
   align-items:center;justify-content:center;border:2px solid rgba(255,255,255,.7)}
-body.ll-game .ll-speccount{display:inline-block;background:rgba(0,0,0,.38);border-radius:999px;padding:4px 10px}
-body.ll-game #gPeerInfo,body.ll-game #gTimer{text-shadow:0 1px 8px rgba(0,0,0,.8)}
-body.ll-game #gSpecCount{position:absolute;left:12px;top:52px;z-index:30}
-body.ll-game #gTimer{position:absolute;left:76px;top:56px;z-index:30}
+body.ll-game .ll-speccount{display:inline-block;background:rgba(0,0,0,.38);border-radius:999px;padding:4px 10px;font-size:12px}
+body.ll-game #gPeerInfo{font-size:15px;font-weight:700;text-shadow:0 1px 8px rgba(0,0,0,.8)}
+body.ll-game #gSpecCount{position:absolute;left:12px;top:56px;z-index:30}
+body.ll-game #gTimer{position:absolute;left:88px;top:59px;z-index:30;font-size:12px;text-shadow:0 1px 8px rgba(0,0,0,.8)}
 body.ll-game #ctrlMirror:empty{display:none}
-body.ll-game #gEmojiBtn{white-space:normal;line-height:1.25}
-/* 舞台顶栏功能键：更多/遮住/离开右上，安全暂停其下；开麦/声音去右下竖排 */
-body.ll-game #gMoreBtn,body.ll-game #gCoverBtn,body.ll-game #gLeaveBtn,body.ll-game #gPauseBtn{
-  position:absolute;top:8px;z-index:30;background:rgba(0,0,0,.38);color:#f7efe8;border-radius:999px;
-  padding:6px 11px;font-size:12.5px;min-height:34px}
-body.ll-game #gLeaveBtn{right:10px}body.ll-game #gCoverBtn{right:66px}body.ll-game #gMoreBtn{right:146px}
-body.ll-game #gPauseBtn{top:calc(50px - var(--ll-stage) - var(--ll-rhythm));right:10px}
+/* 顶部只留 更多 / 离开；遮住·安全暂停进更多菜单 */
+body.ll-game #gCoverBtn,body.ll-game #gPauseBtn,body.ll-game #gCounters,body.ll-game #gEmojiBtn{display:none!important}
+body.ll-game #gMoreBtn,body.ll-game #gLeaveBtn{
+  position:absolute;top:10px;z-index:30;background:rgba(0,0,0,.38);color:#f7efe8;border-radius:999px;
+  padding:6px 13px;font-size:12.5px;min-height:34px}
+body.ll-game #gLeaveBtn{right:10px}body.ll-game #gMoreBtn{right:72px}
+/* 右下圆形键：喝彩 / 开麦 / 声音 */
 body.ll-game #gVoiceBtn,body.ll-game #gSoundBtn,body.ll-game #gHeartBtn{
-  position:absolute;right:8px;width:54px;height:50px;z-index:30;border-radius:16px;
-  background:rgba(0,0,0,.38);color:#f7efe8;font-size:12.5px;padding:4px 2px;text-align:center}
-body.ll-game #gSoundBtn{bottom:auto;top:calc(100dvh - 120px)}
-body.ll-game #gVoiceBtn{bottom:auto;top:calc(100dvh - 178px)}
-body.ll-game #gHeartBtn{bottom:calc(var(--ll-bottom) + 124px)}
-body.ll-game #bigWord{font-size:52px;margin-top:6px}
-body.ll-game .stage-say.ta{right:22%}
-body.ll-game #stageBox.live2d-mode .l2d-frame{width:115%;left:-19%;right:auto}
-body.ll-game #stageBox.live2d-mode .stage-say.ta{right:26%;color:#4a1428;text-shadow:0 1px 10px rgba(255,255,255,.85)}
-body.ll-game #stageBox.live2d-mode .stage-say.me{color:#4a1428;text-shadow:0 1px 10px rgba(255,255,255,.85)}
-/* 主控镜像进度 = 退潮条位（喝彩等左边，竖条） */
-body.ll-game #ctrlMirror{position:absolute;right:70px;top:calc(var(--ll-stage) + var(--ll-rhythm) + 26px);
-  width:40px;height:calc(var(--ll-chath) - 110px);z-index:25;text-align:center}
+  position:fixed;right:max(10px,calc(50vw - 260px));width:50px;height:50px;z-index:30;border-radius:50%;
+  background:rgba(0,0,0,.38);backdrop-filter:blur(8px);color:#f7efe8;font-size:10.5px;line-height:1.15;
+  padding:2px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center}
+body.ll-game #gHeartBtn{bottom:186px}body.ll-game #gVoiceBtn{bottom:128px}body.ll-game #gSoundBtn{bottom:70px}
+body.ll-game #gHeartBtn::before{content:"♥";font-size:16px;line-height:1.1}
+body.ll-game #gVoiceBtn::before{content:"🎙";font-size:15px;line-height:1.1}
+body.ll-game #gSoundBtn::before{content:"🔊";font-size:15px;line-height:1.1}
+body.ll-game #bigWord{font-size:58px;margin-top:58px;letter-spacing:.08em}
+body.ll-game #stageSub,body.ll-game #speedLine{display:none}
+body.ll-game .beatdots{margin-top:14px}
+body.ll-game #stageExtra{margin-top:6px;font-size:13px}
+/* TA 说大字左下浮在舞台，你说进聊天（舞台小字隐藏，避免重复） */
+body.ll-game .stage-say.me{display:none}
+body.ll-game .stage-say.ta{left:16px;right:104px;bottom:9%;width:auto;transform:translateY(8px);
+  text-align:left;padding:0;background:none}
+body.ll-game .stage-say.ta.show{transform:none}
+body.ll-game .stage-say.ta .txt{font-size:27px}
+body.ll-game #stageBox.live2d-mode .stage-say.ta{right:104px;color:#4a1428;
+  background:rgba(30,6,20,.40);backdrop-filter:blur(10px);border-radius:18px;padding:11px 14px;
+  text-shadow:none}
+body.ll-game #stageBox.live2d-mode .stage-say.ta .who{color:#ffb3c6}
+body.ll-game #stageBox.live2d-mode .stage-say.ta .txt{color:#fff}
+/* 退潮条位（主控镜像）：干净竖条 + 百分比数字，无竖排文字 */
+body.ll-game #ctrlMirror{position:fixed;right:max(68px,calc(50vw - 202px));bottom:70px;
+  width:36px;height:158px;z-index:25;text-align:center}
 body.ll-game #ctrlMirror .row{display:block}
-body.ll-game #ctrlMirror [data-mirror-txt]{font-size:11px;line-height:1.5;display:block;text-shadow:0 1px 8px rgba(0,0,0,.85)}
+body.ll-game #ctrlMirror [data-mirror-txt]{font-size:12px;font-weight:800;display:block;
+  text-shadow:0 1px 8px rgba(0,0,0,.85)}
 body.ll-game #ctrlMirror .row span:last-child{display:none}
-body.ll-game #ctrlMirror .mirrorbar{width:9px;height:calc(100% - 52px);margin:6px auto 0;position:relative;
+body.ll-game #ctrlMirror .mirrorbar{width:9px;height:132px;margin:5px auto 0;position:relative;
   background:rgba(255,255,255,.18);border-radius:99px;overflow:hidden}
 body.ll-game #ctrlMirror .mirrorbar i{position:absolute;bottom:0;left:0;width:100%!important;
   background:linear-gradient(0deg,#ff2e63,#ffb3c6);border-radius:99px}
-/* 节奏区 */
+/* 节奏区两行，无背景 */
 body.ll-game #rolePanels{position:absolute;top:var(--ll-stage);left:0;right:0;height:var(--ll-rhythm);z-index:20}
-body.ll-game #gameWrap>main:has(#cpGrant){--ll-rhythm:182px}
+body.ll-game #gameWrap>main:has(#cpGrant){--ll-rhythm:156px}
 body.ll-game #gameWrap>main:has(#pzReady),body.ll-game #gameWrap>main:has(#vdAllow),
 body.ll-game #gameWrap>main:has(#hGo),body.ll-game #gameWrap>main:has(#hReopen){--ll-rhythm:196px}
+body.ll-game #gameWrap>main:has(.holderbtns){--ll-rhythm:118px}
 body.ll-game #rolePanels .card{background:none;border:none;box-shadow:none;padding:0;margin:0!important}
 body.ll-game #rolePanels h3{display:none}
-body.ll-game .cp-bpmrow{position:absolute;left:12px;top:8px;margin:0!important;gap:6px}
-body.ll-game #cpBpmNum{font-size:18px!important}
-body.ll-game #cpSlider{position:absolute;left:132px;right:96px;top:4px;width:auto;height:34px}
+body.ll-game .cp-bpmrow{position:absolute;left:12px;top:8px;margin:0!important;gap:6px;align-items:baseline}
+body.ll-game #cpBpmNum{font-size:19px!important}
+body.ll-game #cpSlider{position:absolute;left:118px;right:92px;top:2px;width:auto;height:36px}
 body.ll-game #cpSlider::-webkit-slider-runnable-track{height:8px}
 body.ll-game #cpSlider::-webkit-slider-thumb{width:26px;height:26px;margin-top:-9px}
 body.ll-game #cpSlider::-moz-range-track{height:8px}
 body.ll-game #cpSlider::-moz-range-thumb{width:26px;height:26px}
 body.ll-game .cp-sprintrow{position:static;margin:0!important}
-body.ll-game #cpSprintGlow{position:absolute;right:12px;top:6px;font-size:15px;padding:5px 6px;
+body.ll-game #cpSprintGlow{position:absolute;right:12px;top:8px;font-size:15px;padding:5px 4px;
   background:none;box-shadow:none;text-shadow:0 0 12px rgba(255,46,99,.9),0 0 26px rgba(255,46,99,.5)}
-body.ll-game #cpSprintSet{display:none}
-body.ll-game .cp-hint{display:none}
-body.ll-game .cp-presets{position:absolute;left:12px;top:44px;display:flex;gap:6px}
-body.ll-game .cp-presets .btn{width:72px;height:42px;min-height:42px;padding:4px 2px;font-size:13px}
-body.ll-game .cp-fast{display:inline-flex;width:56px!important}
-body.ll-game .cp-actions{position:absolute;left:12px;top:94px;display:flex;gap:6px;margin:0!important}
-body.ll-game #cpTimer{width:70px;height:38px;min-height:38px;font-size:12px;padding:4px 2px}
-body.ll-game #cpStop,body.ll-game #cpResume{position:absolute;left:244px;top:-50px;width:92px;height:42px;min-height:42px;font-size:13.5px;padding:4px 2px}
-body.ll-game #cpResume{width:92px;font-size:12px}
-body.ll-game .cp-introw{display:none}
-body.ll-game .cp-intdotsrow{position:absolute;left:90px;top:94px;margin:0!important;gap:6px}
-body.ll-game .cp-intdotsrow .intdots{display:flex;gap:3px}
-body.ll-game .cp-intdotsrow .intdots button{width:23px;height:38px;padding:0;font-size:12px}
-body.ll-game .cp-intdotsrow>span.small{display:none}
-body.ll-game .cp-intdotsrow .switch{flex:none;margin-left:4px}
-body.ll-game #cpGrant{position:absolute;left:12px;right:12px;top:140px;width:auto;height:40px;min-height:40px;margin:0!important}
-body.ll-game .cp-tools{position:absolute;inset:0;pointer-events:none}
-body.ll-game .cp-tools button{pointer-events:auto}
-body.ll-game .cp-tools .ctrlgrid{display:contents}
-body.ll-game #cpLines{position:absolute;left:314px;top:94px;width:64px;height:38px;min-height:38px;font-size:12.5px;padding:4px 2px}
-body.ll-game #cpCards,body.ll-game #hReply{position:absolute;right:76px;top:calc(var(--ll-rhythm) + var(--ll-chath) - 54px);
+/* 次要行收进更多：加时·定时/说一句/力度/自动节奏/冲刺设置/提示 */
+body.ll-game #cpSprintSet,body.ll-game .cp-hint,body.ll-game #cpTimer,
+body.ll-game .cp-introw,body.ll-game .cp-intdotsrow,body.ll-game #cpLines{display:none!important}
+body.ll-game .cp-presets{position:absolute;left:12px;top:50px;display:flex;gap:7px}
+body.ll-game .cp-presets{max-width:calc(100% - 88px)}
+body.ll-game .cp-presets .btn{width:auto;height:40px;min-height:40px;padding:4px 10px;font-size:12.5px;white-space:nowrap;border-radius:999px;background:rgba(255,255,255,.14);color:#f7efe8}
+body.ll-game .cp-presets .presetbtn.on{background:#F3E8DA;color:#2A0A14}
+body.ll-game .cp-fast{display:inline-flex}
+body.ll-game #cpStop,body.ll-game #cpResume{position:absolute;right:12px;top:50px;width:92px;height:40px;
+  min-height:40px;font-size:13.5px;padding:4px 2px;border-radius:999px}
+body.ll-game #cpGrant{position:absolute;left:12px;right:12px;top:102px;width:auto;height:44px;min-height:44px;margin:0!important;border-radius:999px}
+body.ll-game #rolePanels:has(#cpGrant) .cp-presets .presetbtn{display:none}
+body.ll-game #rolePanels:has(#cpGrant) #cpResume{left:12px;right:auto;width:210px;font-size:13px}
+body.ll-game .cp-tools{position:static}
+body.ll-game #cpCards,body.ll-game #hReply{position:fixed;right:max(76px,calc(50vw - 194px));bottom:10px;
   width:66px;height:44px;min-height:44px;font-size:13px;padding:4px 2px;z-index:31;
-  background:rgba(255,255,255,.16);color:#f7efe8;border-radius:999px}
-/* 被控节奏区 */
+  background:rgba(255,255,255,.18);backdrop-filter:blur(8px);color:#f7efe8;border-radius:999px}
+/* 被控：我快到了大按钮 + 求你让我去/我忍住了/求饶/不舒服先停；说一句进更多，回应卡在底部 */
 body.ll-game .holderstage{display:block;margin:0!important}
 body.ll-game .holderstage>.card{position:absolute;left:0;right:0;top:0;height:var(--ll-rhythm)}
-body.ll-game .holderbtns{position:absolute;left:12px;right:12px;top:6px;display:grid;
-  grid-template-columns:1fr 1fr 1fr;gap:7px}
-body.ll-game .holderbtns .btn{min-height:44px;font-size:13.5px;padding:6px 4px}
-body.ll-game .holderbtns .wide{grid-column:1/-1;min-height:50px;font-size:15.5px}
-body.ll-game #hFloat{position:absolute;left:12px;bottom:2px;margin:0!important;text-shadow:0 1px 8px rgba(0,0,0,.85)}
-body.ll-game .ebbwrap{position:absolute;right:66px;top:calc(var(--ll-rhythm) + 4px);
-  width:48px;height:calc(var(--ll-chath) - 78px);padding:0;z-index:25}
-body.ll-game .ebbtitle{font-size:10px;line-height:1.4;text-align:center;text-shadow:0 1px 8px rgba(0,0,0,.85)}
-body.ll-game .ebbtrack{flex:1;width:34px;height:auto;margin:4px auto 0}
-body.ll-game .ebbwrap .tiny{text-shadow:0 1px 8px rgba(0,0,0,.85)}
+body.ll-game .holderbtns{position:absolute;left:12px;right:12px;top:6px;display:flex;flex-wrap:wrap;gap:7px}
+body.ll-game .holderbtns .btn{flex:1;min-height:42px;font-size:13.5px;padding:6px 4px;border-radius:999px;white-space:nowrap}
+body.ll-game .holderbtns .wide{flex:1 1 100%;min-height:50px;font-size:16px}
+body.ll-game #hLines{display:none!important}
+body.ll-game #hFloat{position:absolute;left:12px;bottom:0;margin:0!important;font-size:12px;text-shadow:0 1px 8px rgba(0,0,0,.85)}
+body.ll-game .ebbwrap{position:fixed;right:max(68px,calc(50vw - 202px));bottom:70px;
+  width:36px;height:158px;padding:0;z-index:25}
+body.ll-game .ebbtitle,body.ll-game .ebbwrap .tiny{display:none}
+body.ll-game .ebbtrack{width:9px;height:132px;margin:26px auto 0}
+body.ll-game .ebbnum{top:-24px;bottom:auto!important;font-size:12px}
+body.ll-game .ebbcap{display:none}
 /* 暂停/裁定/准许决策卡 */
 body.ll-game #rolePanels>section.card{position:absolute;left:12px;right:12px;top:6px;text-align:center}
 body.ll-game #rolePanels>section.card:has(#pzReady,#vdAllow,#vdDeny,#hGo,#hGo2) h3{display:block}
-/* 聊天区（无背景） */
+/* 聊天区无背景，消息贴底左排 */
 body.ll-game #gameWrap .chatbox{position:absolute;left:0;right:0;top:calc(var(--ll-stage) + var(--ll-rhythm));
   bottom:0;height:auto;background:none;border:none;box-shadow:none;padding:0;z-index:15}
 body.ll-game #gameWrap .chatbox>h3{display:none}
-body.ll-game #gChatList{position:absolute;left:12px;right:122px;top:24px;bottom:66px;
+body.ll-game #gChatList{position:absolute;left:12px;right:118px;top:4px;bottom:66px;
   justify-content:flex-end;text-shadow:0 1px 8px rgba(0,0,0,.85)}
-body.ll-game #gCounters{position:absolute;left:12px;top:2px;text-shadow:0 1px 8px rgba(0,0,0,.85)}
+body.ll-game #gChatList .chatmsg{align-self:flex-start;background:rgba(0,0,0,.34);backdrop-filter:blur(6px);
+  border-radius:12px;padding:6px 10px;font-size:13px;max-width:100%}
+body.ll-game #gChatList .chatmsg.me{background:rgba(0,0,0,.34)}
+body.ll-game #gChatList .chatmsg.sys{background:none;padding:2px 0;text-align:left}
 body.ll-game #gQuickRow{display:none}
-body.ll-game #gQuickRow::-webkit-scrollbar{display:none}
-body.ll-game #gQuickRow button{flex:none;min-height:34px;font-size:12.5px;padding:5px 11px}
 body.ll-game #gChatBar{position:absolute;left:10px;right:10px;bottom:10px;gap:7px}
-body.ll-game #gEmojiBtn{flex:none;width:52px;height:44px;min-height:44px;font-size:11.5px;padding:4px 2px}
-body.ll-game #gChatInput{margin-right:82px;height:44px;border-radius:999px}
-body.ll-game #gChatSend{flex:none;width:58px;height:44px;min-height:44px;padding:4px 2px}
-body.ll-game #voicePanelCard{position:absolute;left:10px;right:122px;bottom:calc(var(--ll-bottom) + 6px);
+body.ll-game #gChatInput{margin-right:76px;height:44px;border-radius:999px}
+body.ll-game #gChatSend{flex:none;width:58px;height:44px;min-height:44px;padding:4px 2px;border-radius:999px}
+body.ll-game #gChatMeta{position:absolute;inset:0;pointer-events:none;margin:0!important}
+body.ll-game #gHeartBtn{pointer-events:auto}
+body.ll-game #voicePanelCard{position:absolute;left:10px;right:118px;bottom:calc(var(--ll-bottom) + 6px);
   max-height:38dvh;overflow-y:auto;z-index:40;background:rgba(30,10,22,.94);border-radius:18px;padding:14px;margin:0!important}
-/* Live2D 浅底文字深色 */
-body.ll-game:has(#stageBox.live2d-mode) #rolePanels,body.ll-game:has(#stageBox.live2d-mode) #gChatList,
-body.ll-game:has(#stageBox.live2d-mode) #gCounters{color:#4a2a36}
-body.ll-game:has(#stageBox.live2d-mode) #gChatList,body.ll-game:has(#stageBox.live2d-mode) #gCounters,
-body.ll-game:has(#stageBox.live2d-mode) .ebbtitle{text-shadow:none}
+/* 更多菜单里的次要功能区 */
+.ll-more-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:4px 0 6px}
+.ll-more-grid .btn{min-height:46px;border-radius:999px;font-size:14px}
+.ll-more-counters{font-size:13px;opacity:.85;margin:2px 0 10px}
+/* Live2D 浅底深字 */
+body.ll-game:has(#stageBox.live2d-mode) #rolePanels,body.ll-game:has(#stageBox.live2d-mode) #gChatList{color:#4a2a36}
+body.ll-game:has(#stageBox.live2d-mode) #gChatList{text-shadow:none}
+body.ll-game:has(#stageBox.live2d-mode) #gChatList .chatmsg{background:rgba(30,6,20,.42);color:#fff}
 body.ll-game:has(#stageBox.live2d-mode) #cpSprintGlow{color:#c9184a;text-shadow:0 0 12px rgba(255,90,140,.55)}
 body.ll-game:has(#stageBox.live2d-mode) #gameWrap>main{background:linear-gradient(180deg,#f0cfa9 0 var(--ll-stage),#e9c39c var(--ll-stage))}
 body.ll-game:has(#stageBox.live2d-mode) #rolePanels .btn{background:rgba(90,40,60,.28);color:#4a1428}
@@ -815,34 +833,23 @@ body.ll-game:has(#stageBox.live2d-mode) #rolePanels .btn.primary,
 body.ll-game:has(#stageBox.live2d-mode) #rolePanels .presetbtn.on{background:#F3E8DA;color:#2A0A14}
 body.ll-game:has(#stageBox.live2d-mode) #rolePanels .btn.danger{background:#A32938;color:#F7EFE8}
 body.ll-game:has(#stageBox.live2d-mode) #gChatInput{background:rgba(90,40,60,.22);color:#4a1428}
-body.ll-game:has(#stageBox.live2d-mode) #gEmojiBtn,body.ll-game:has(#stageBox.live2d-mode) #cpCards,
+body.ll-game:has(#stageBox.live2d-mode) #cpCards,
 body.ll-game:has(#stageBox.live2d-mode) #hReply{background:rgba(90,40,60,.32);color:#fff}
-body.ll-game:has(#stageBox.live2d-mode) .ebbwrap .tiny,
-body.ll-game:has(#stageBox.live2d-mode) #ctrlMirror [data-mirror-txt]{color:#4a1428;text-shadow:none}
-body.ll-game:has(#stageBox.live2d-mode) .cp-bpmrow .small,body.ll-game:has(#stageBox.live2d-mode) #cpBpmNum,
-body.ll-game:has(#stageBox.live2d-mode) #gChatMeta{color:#4a1428;text-shadow:none}
-body.ll-game #ctrlMirror [data-mirror-txt]{writing-mode:vertical-rl;letter-spacing:.12em;font-size:11px}
-body.ll-game #stageExtra{max-width:56%}
-body.ll-game:has(#stageBox.live2d-mode) .ebbtitle{color:#4a1428;text-shadow:none}
-body.ll-game #rolePanels:has(#cpGrant) .cp-presets .presetbtn{display:none}
-body.ll-game #rolePanels:has(#cpGrant) #cpResume{left:-12px;width:210px;font-size:13px}
-body.ll-solo #soloProgWrap{width:34px}
-body.ll-solo:has(#soloStage.live2d-mode) #view-solo{background:linear-gradient(180deg,#f0cfa9 0 var(--ll-stage),#e9c39c var(--ll-stage))}
-body.ll-solo:has(#soloStage.live2d-mode) #soloBtns .btn{background:rgba(90,40,60,.28);color:#4a1428}
-body.ll-solo:has(#soloStage.live2d-mode) #soloBtns .btn.primary{background:#F3E8DA;color:#2A0A14}
-body.ll-solo:has(#soloStage.live2d-mode) #soloStats{color:#4a1428;text-shadow:none}
-body.ll-solo #soloProgWrap .tiny{writing-mode:vertical-rl;letter-spacing:.12em}
+body.ll-game:has(#stageBox.live2d-mode) #ctrlMirror [data-mirror-txt],
+body.ll-game:has(#stageBox.live2d-mode) .ebbnum{color:#7a2440;text-shadow:none}
+body.ll-game:has(#stageBox.live2d-mode) .cp-bpmrow .small,body.ll-game:has(#stageBox.live2d-mode) #cpBpmNum{color:#4a1428;text-shadow:none}
+body.ll-game #stageExtra{max-width:70%;margin-left:auto;margin-right:auto}
 /* ---------- 旁观 ---------- */
-body.ll-spec #view-spectator{max-width:540px;height:100dvh;padding:0;position:relative;overflow:hidden;margin:0 auto}
-body.ll-spec #specStage{position:absolute;top:0;left:0;right:0;height:var(--ll-stage);min-height:0;border-radius:0;margin:0;overflow:visible;z-index:18}
-body.ll-spec #specStage .inner{padding:10px 12px}
-body.ll-spec #specStage.live2d-mode .l2d-frame{width:115%;left:-19%;right:auto}
-body.ll-spec #specExit,body.ll-spec #specCover,body.ll-spec #specWaitlist{position:absolute;top:8px;z-index:30;
-  background:rgba(0,0,0,.38);color:#f7efe8;border-radius:999px;padding:6px 11px;font-size:12.5px;min-height:34px}
-body.ll-spec #specExit{right:10px}body.ll-spec #specCover{right:96px}body.ll-spec #specWaitlist{right:176px}
-body.ll-spec #specSound{position:absolute;right:8px;bottom:calc(var(--ll-bottom) + 8px);width:54px;height:50px;z-index:30;
-  border-radius:16px;background:rgba(0,0,0,.38);color:#f7efe8;font-size:12.5px;padding:4px 2px}
-body.ll-spec #bigWord,body.ll-spec #specWord{font-size:52px}
+body.ll-spec #view-spectator{width:100%;max-width:540px;height:100dvh;padding:0;position:relative;overflow:hidden;margin:0 auto}
+body.ll-spec #specStage{position:absolute;top:0;left:0;right:0;width:100%;height:var(--ll-stage);min-height:0;border-radius:0;margin:0;overflow:hidden;z-index:18}
+body.ll-spec #specStage .inner{padding:10px 12px;height:100%;min-height:0;box-sizing:border-box}
+body.ll-spec #specStage .l2d-frame{inset:0;width:100%;height:100%;left:0;right:0}
+body.ll-spec #specExit,body.ll-spec #specCover,body.ll-spec #specWaitlist{position:absolute;top:10px;z-index:30;
+  background:rgba(0,0,0,.38);color:#f7efe8;border-radius:999px;padding:6px 13px;font-size:12.5px;min-height:34px}
+body.ll-spec #specExit{right:10px}body.ll-spec #specCover{right:72px}body.ll-spec #specWaitlist{right:168px}
+body.ll-spec #specSound{position:fixed;right:max(10px,calc(50vw - 260px));bottom:70px;width:50px;height:50px;z-index:30;
+  border-radius:50%;background:rgba(0,0,0,.38);color:#f7efe8;font-size:10.5px;padding:2px}
+body.ll-spec #specWord{font-size:58px;margin-top:58px}
 body.ll-spec #view-spectator .gamegrid{display:block;margin:0!important}
 body.ll-spec #view-spectator .gamegrid>section.card:first-child{position:absolute;left:0;right:0;
   top:var(--ll-stage);height:var(--ll-rhythm);background:none;border:none;box-shadow:none;padding:6px 12px;z-index:20}
@@ -850,48 +857,51 @@ body.ll-spec #view-spectator .gamegrid>section.card:first-child h3{display:none}
 body.ll-spec #cheerTabs{position:absolute;left:12px;top:6px}
 body.ll-spec #cheerRow{position:absolute;left:12px;right:12px;top:52px;display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;scrollbar-width:none;margin:0!important}
 body.ll-spec #cheerRow::-webkit-scrollbar{display:none}
-body.ll-spec #cheerRow button{flex:none;min-height:38px;font-size:13px;padding:6px 13px}
+body.ll-spec #cheerRow button{flex:none;min-height:38px;font-size:13px;padding:6px 13px;border-radius:999px}
 body.ll-spec #view-spectator label.f{display:none}
 body.ll-spec #dmkInput{position:absolute;left:10px;right:84px;bottom:10px;height:44px;border-radius:999px;width:auto}
-body.ll-spec #dmkSend{position:absolute;right:10px;bottom:10px;width:64px;height:44px;min-height:44px;padding:4px 2px}
-body.ll-spec #view-spectator .setrow{position:absolute;right:70px;bottom:calc(var(--ll-bottom) + 66px);width:54px;
+body.ll-spec #dmkSend{position:absolute;right:10px;bottom:10px;width:64px;height:44px;min-height:44px;padding:4px 2px;border-radius:999px}
+body.ll-spec #view-spectator .setrow{position:fixed;right:max(68px,calc(50vw - 202px));bottom:70px;width:54px;
   flex-direction:column;gap:4px;font-size:11px;text-align:center;border:none;padding:0}
 body.ll-spec #view-spectator .chatbox{position:absolute;left:0;right:0;top:calc(var(--ll-stage) + var(--ll-rhythm));
   bottom:0;height:auto;background:none;border:none;box-shadow:none;padding:0;z-index:15}
 body.ll-spec #view-spectator .chatbox>h3{display:none}
-body.ll-spec #specChatList{position:absolute;left:12px;right:122px;top:6px;bottom:66px;text-shadow:0 1px 8px rgba(0,0,0,.85)}
-body.ll-spec #specProgWrap{position:absolute;right:70px;top:calc(var(--ll-stage) + var(--ll-rhythm) + 26px);
-  width:40px;height:calc(var(--ll-chath) - 110px);margin:0!important;text-align:center;z-index:25}
+body.ll-spec #specChatList{position:absolute;left:12px;right:118px;top:6px;bottom:66px;justify-content:flex-end;text-shadow:0 1px 8px rgba(0,0,0,.85)}
+body.ll-spec #specProgWrap{position:fixed;right:max(68px,calc(50vw - 202px));bottom:70px;
+  width:36px;height:158px;margin:0!important;text-align:center;z-index:25}
 body.ll-spec #specProgWrap .row{display:block}
-body.ll-spec #specProgWrap .mirrorbar{width:9px;height:calc(100% - 40px);margin:6px auto 0;position:relative;
+body.ll-spec #specProgWrap .mirrorbar{width:9px;height:132px;margin:5px auto 0;position:relative;
   background:rgba(255,255,255,.18);border-radius:99px;overflow:hidden}
 body.ll-spec #specProgBar{position:absolute;bottom:0;left:0;width:100%!important;
   background:linear-gradient(0deg,#ff2e63,#ffb3c6);border-radius:99px}
 body.ll-spec #specPills{position:absolute;left:12px;right:96px;bottom:8px;justify-content:flex-start!important}
 /* ---------- 单人 ---------- */
-body.ll-solo #view-solo{max-width:540px;height:100dvh;padding:0;position:relative;overflow:hidden;margin:0 auto}
-body.ll-solo #soloStage{position:absolute;top:0;left:0;right:0;height:var(--ll-stage);min-height:0;border-radius:0;margin:0;overflow:visible;z-index:18}
-body.ll-solo #soloStage .inner{padding:10px 12px}
-body.ll-solo #soloStage.live2d-mode .l2d-frame{width:115%;left:-19%;right:auto}
-body.ll-solo #soloExit{position:absolute;top:88px;left:12px;right:auto;z-index:30;background:rgba(0,0,0,.38);
-  color:#f7efe8;border-radius:999px;padding:6px 11px;font-size:12.5px;min-height:34px}
-body.ll-solo #soloWord{font-size:52px}
+body.ll-solo #view-solo{width:100%;max-width:540px;height:100dvh;padding:0;position:relative;overflow:hidden;margin:0 auto}
+body.ll-solo #soloStage{position:absolute;top:0;left:0;right:0;width:100%;height:var(--ll-stage);min-height:0;border-radius:0;margin:0;overflow:hidden;z-index:18}
+body.ll-solo #soloStage .inner{padding:10px 12px;height:100%;min-height:0;box-sizing:border-box}
+body.ll-solo #soloStage .l2d-frame{inset:0;width:100%;height:100%;left:0;right:0}
+body.ll-solo #soloExit{position:absolute;top:10px;right:10px;left:auto;z-index:30;background:rgba(0,0,0,.38);
+  color:#f7efe8;border-radius:999px;padding:6px 13px;font-size:12.5px;min-height:34px}
+body.ll-solo #soloWord{font-size:58px;margin-top:58px}
 body.ll-solo #view-solo>section.card{position:absolute;left:0;right:0;top:var(--ll-stage);height:var(--ll-rhythm);
   background:none;border:none;box-shadow:none;padding:8px 12px;z-index:20;margin:0!important}
 body.ll-solo #soloBtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-body.ll-solo #soloBtns .btn{min-height:48px;font-size:14px}
-body.ll-solo #soloStats{position:absolute;left:12px;top:calc(var(--ll-stage) + var(--ll-rhythm) + 14px);right:122px;
+body.ll-solo #soloBtns .btn{min-height:48px;font-size:14px;border-radius:999px}
+body.ll-solo #soloStats{position:absolute;left:12px;top:calc(var(--ll-stage) + var(--ll-rhythm) + 14px);right:118px;
   text-shadow:0 1px 8px rgba(0,0,0,.85)}
-body.ll-solo #soloResult{position:absolute;left:12px;right:122px;top:calc(var(--ll-stage) + var(--ll-rhythm) + 44px);
+body.ll-solo #soloResult{position:absolute;left:12px;right:118px;top:calc(var(--ll-stage) + var(--ll-rhythm) + 44px);
   height:auto!important;z-index:30}
-body.ll-solo #soloProgWrap{position:absolute;right:70px;top:calc(var(--ll-stage) + var(--ll-rhythm) + 26px);
-  width:40px;height:calc(var(--ll-chath) - 110px);margin:0!important;text-align:center;z-index:25}
+body.ll-solo #soloProgWrap{position:fixed;right:max(68px,calc(50vw - 202px));bottom:70px;
+  width:36px;height:158px;margin:0!important;text-align:center;z-index:25}
 body.ll-solo #soloProgWrap .row{display:block}
-body.ll-solo #soloProgWrap .mirrorbar{width:9px;height:calc(100% - 40px);margin:6px auto 0;position:relative;
+body.ll-solo #soloProgWrap .mirrorbar{width:9px;height:132px;margin:5px auto 0;position:relative;
   background:rgba(255,255,255,.18);border-radius:99px;overflow:hidden}
 body.ll-solo #soloProgBar{position:absolute;bottom:0;left:0;width:100%!important;
   background:linear-gradient(0deg,#ff2e63,#ffb3c6);border-radius:99px}
-
+body.ll-solo:has(#soloStage.live2d-mode) #view-solo{background:linear-gradient(180deg,#f0cfa9 0 var(--ll-stage),#e9c39c var(--ll-stage))}
+body.ll-solo:has(#soloStage.live2d-mode) #soloBtns .btn{background:rgba(90,40,60,.28);color:#4a1428}
+body.ll-solo:has(#soloStage.live2d-mode) #soloBtns .btn.primary{background:#F3E8DA;color:#2A0A14}
+body.ll-solo:has(#soloStage.live2d-mode) #soloStats{color:#4a1428;text-shadow:none}
 </style>
 </head>
 <body>
@@ -4259,7 +4269,7 @@ function updateGameTexts(){
   // 镜像 / 竖条数字
   const disp=displayProgress();
   const mir=$("#ctrlMirror");
-  if(role==="controller"&&mir){const bar=mir.querySelector("i"),txt=mir.querySelector("[data-mirror-txt]");if(bar){if(document.body.classList.contains("ll-game"))bar.style.height=disp+"%";else bar.style.width=disp+"%"}if(txt)txt.textContent=`TA 现在：${statusText(L.progress,stopped,G.almostFlag)} · ${Math.round(disp)}%`}
+  if(role==="controller"&&mir){const bar=mir.querySelector("i"),txt=mir.querySelector("[data-mirror-txt]");if(bar){if(document.body.classList.contains("ll-game"))bar.style.height=disp+"%";else bar.style.width=disp+"%"}if(txt)txt.textContent=document.body.classList.contains("ll-game")?Math.round(disp)+"%":`TA 现在：${statusText(L.progress,stopped,G.almostFlag)} · ${Math.round(disp)}%`}
   const ebbNum=$("#ebbNum");if(ebbNum){ebbNum.textContent=Math.round(disp)+"%";ebbNum.style.bottom=`calc(${L.progress}% + 6px)`}
   const ebbFill=$("#ebbFill");if(ebbFill)ebbFill.style.height=L.progress+"%";
   const sparks=$("#ebbSparks");if(sparks){const atCap=!stopped&&L.progress>=79.5&&Math.random()<.3;sparks.style.display=atCap?"":"none";if(atCap){sparks.innerHTML=[0,1,2].map(i=>`<span class="ebbspark" style="left:${20+i*22}%;bottom:calc(${L.progress}% + ${4+i*5}px)"></span>`).join("")}}
@@ -4423,7 +4433,7 @@ function openSprintSettings(){
   ${[["rings","节拍光环（3 道同心）"],["flow","斜向光流（2 拍循环）"],["particles","径向粒子"],["orbit","文案椭圆轨道"],["copy","文案环绕轮播"]].map(([k,l])=>`<div class="setrow"><span>${l}</span><span class="switch"><input type="checkbox" data-speffect="${k}" ${c.effects[k]?"checked":""}><i></i></span></div>`).join("")}
   <h3 style="margin-top:14px">冲刺文案库</h3>
   <div class="setrow"><span id="spOwnLabel">用我的文案库${own?"":"（当前跟随平台文案）"}</span><span class="switch"><input type="checkbox" id="spOwn" ${own?"checked":""}><i></i></span></div>
-  <div id="spCopies">${SPRINT_COPY_EDITOR_HTML}</div>`,()=>{
+  <div id="spCopies">${SPRINT_COPY_EDITOR_HTML}</div>${document.body.classList.contains("ll-game")?'<button class="btn primary big" id="spSave" style="margin-top:14px">保存冲刺设置</button>':""}`,()=>{
     let editor=null;
     const mount=list=>{editor=mountSprintCopyEditor($("#spCopies"),list)};
     mount(own?c.copies:pubCopies);
@@ -4438,7 +4448,7 @@ function openSprintSettings(){
       c.randomMode=$("#spRandom").value;
       $$("#modalBox [data-speffect]").forEach(i=>{c.effects[i.dataset.speffect]=i.checked});
     };
-    $("#spSave").onclick=async()=>{
+    const spSaveBtn=$("#spSave");if(spSaveBtn)spSaveBtn.onclick=async()=>{
       collect();const err=await editor.validate();if(err)return toast(err);
       S.settings.sprint=Object.assign({},S.settings.sprint||{},{
         durationSec:c.durationSec,stepSec:c.stepSec,dwellBeats:c.dwellBeats,randomMode:c.randomMode,effects:Object.assign({},c.effects),
@@ -4577,10 +4587,46 @@ $("#gHeartBtn").onclick=async()=>{const peer=peerMember();if(!peer)return;const 
 $("#gChatSend").onclick=()=>sendChat($("#gChatInput"));
 $("#gChatInput").addEventListener("keydown",e=>{if(e.key==="Enter")sendChat($("#gChatInput"))});
 $("#gEmojiBtn").onclick=openQuickPanel;
+
+/* 直播布局「更多」菜单次要功能：画面收纳、菜单可达（原版不注入） */
+function llMoreHTML(){
+  if(!document.body.classList.contains("ll-game"))return "";
+  const role=myRole(),G=S.game||{};
+  const counters=($("#gCounters")||{}).textContent||"";
+  const intRow=role==="controller"?`<h3 style="margin-top:14px">力度与自动节奏</h3>
+  <div class="row" style="gap:6px;flex-wrap:wrap">${[0,1,2,3,4,5].map(n=>`<button class="btn sm" data-llint="${n}">${n===0?"不用力":"力度 "+n}</button>`).join("")}</div>
+  <div class="setrow"><span>自动节奏</span><span class="switch"><input type="checkbox" id="llAuto" ${G.autoRhythm?"checked":""}><i></i></span></div>`:"";
+  return `<h3 style="margin-top:14px">对局功能</h3>
+  ${counters?`<div class="ll-more-counters">${esc(counters)}</div>`:""}
+  <div class="ll-more-grid">
+    ${role==="controller"?`<button class="btn" data-llmore="timer">加时 · 定时</button>`:""}
+    <button class="btn" data-llmore="lines">说一句</button>
+    <button class="btn" data-llmore="emoji">表情和快捷语</button>
+    ${role==="controller"?`<button class="btn" data-llmore="sprintset">冲刺设置</button>`:""}
+    <button class="btn" data-llmore="cover">遮住屏幕</button>
+    <button class="btn" data-llmore="pause">安全暂停</button>
+  </div>${intRow}`;
+}
+function llMoreBind(){
+  if(!document.body.classList.contains("ll-game"))return;
+  const proxy=sel=>{const e=$(sel);if(e)e.click()};
+  $$("#modalBox [data-llmore]").forEach(b=>b.onclick=()=>{
+    const k=b.dataset.llmore;
+    if(k==="timer")proxy("#cpTimer");
+    else if(k==="lines")proxy(myRole()==="controller"?"#cpLines":"#hLines");
+    else if(k==="emoji")proxy("#gEmojiBtn");
+    else if(k==="sprintset")proxy("#cpSprintSet");
+    else if(k==="cover"){closeModal();$("#cover").classList.add("open")}
+    else if(k==="pause"){closeModal();requestPause()}
+  });
+  $$("#modalBox [data-llint]").forEach(b=>b.onclick=()=>roomAction("intensity",{level:+b.dataset.llint}));
+  const auto=$("#llAuto");if(auto)auto.onchange=e=>roomAction("auto_rhythm",{on:e.target.checked});
+}
 $("#gMoreBtn").onclick=()=>{
   const R=S.room||{};
   openModal(`<h3>更多</h3>
   <div class="small" style="line-height:1.9">房间码 ${esc(R.code||"")} · 双方都能接受的范围：${R.durationRange?R.durationRange.min+"–"+R.durationRange.max+" 分钟":"—"} · 最高强度 ${R.intensityCap??"—"} 档</div>
+  ${llMoreHTML()}
   <h3 style="margin-top:14px">声音与感觉</h3>
   ${[["beatSound","节拍声和提示音"],["vibrate","跟着节拍振动"],["heartbeat","停的时候听见心跳"],["tts","把指令念出来"],["cheerFloat","观众的喝彩飘过"],["danmakuFloat","观众的弹幕飘过"],["simple","简洁版"]].map(([k,l])=>`<div class="setrow"><span>${l}</span><span class="switch"><input type="checkbox" data-gset="${k}" ${S.settings[k]?"checked":""}><i></i></span></div>`).join("")}
   <h3 style="margin-top:14px">公开</h3>
@@ -4592,6 +4638,7 @@ $("#gMoreBtn").onclick=()=>{
     <button class="btn" id="gmPause">暂停一下（安全暂停）</button>
     <button class="btn danger" id="gmEnd">结束这局</button>
   </div>`,()=>{
+  llMoreBind();
   $$("#modalBox [data-gset]").forEach(i=>i.onchange=()=>{S.settings[i.dataset.gset]=i.checked;saveSettings()});
   $("#gmPublic").onclick=async()=>{const j=await roomAction("set_public",{open:!S.room.isPublic});if(j.ok)closeModal()};
   $("#gmWaitlist").onclick=async()=>{const j=await roomAction(S.room.waitlistOpen?"waitlist.close":"waitlist.open",{});if(j.ok)closeModal()};
@@ -5100,7 +5147,7 @@ function layoutEnsure(key,sessionId){
   const cls="ll-"+key;
   if(st.mode==="live"&&!document.body.classList.contains(cls)){
     document.body.classList.add(cls);
-    const heart=$("#gHeartBtn");if(heart&&key==="game")heart.textContent="♥ 喝彩";
+    const heart=$("#gHeartBtn");if(heart&&key==="game")heart.textContent="喝彩";
   }else if(st.mode!=="live"&&document.body.classList.contains(cls)){
     document.body.classList.remove(cls);
     const heart=$("#gHeartBtn");if(heart&&key==="game")heart.textContent="加心动";
