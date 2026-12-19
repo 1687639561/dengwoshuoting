@@ -714,12 +714,13 @@ body.ll-game #gMoreBtn,body.ll-game #gLeaveBtn{
   padding:6px 13px;font-size:12.5px;min-height:34px}
 body.ll-game #gLeaveBtn{right:10px}body.ll-game #gMoreBtn{right:72px}
 /* 右下圆形键：喝彩 / 开麦 / 声音 */
-body.ll-game #gVoiceBtn,body.ll-game #gSoundBtn,body.ll-game #gHeartBtn{
+body.ll-game #gVoiceBtn,body.ll-game #gSoundBtn{
   position:fixed;right:max(10px,calc(50vw - 260px));width:50px;height:50px;z-index:30;border-radius:50%;
   background:rgba(0,0,0,.38);backdrop-filter:blur(8px);color:#f7efe8;font-size:10.5px;line-height:1.15;
   padding:2px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center}
-body.ll-game #gHeartBtn{bottom:186px}body.ll-game #gVoiceBtn{bottom:128px}body.ll-game #gSoundBtn{bottom:70px}
-body.ll-game #gHeartBtn::before{content:"♥";font-size:16px;line-height:1.1}
+body.ll-game #gVoiceBtn{bottom:128px}body.ll-game #gSoundBtn{bottom:70px}
+/* 喝彩只有观众/旁观才有：双人对局（主控/被控）不显示，单人本无此键 */
+body.ll-game #gHeartBtn{display:none!important}
 body.ll-game #gVoiceBtn::before{content:"🎙";font-size:15px;line-height:1.1}
 body.ll-game #gSoundBtn::before{content:"🔊";font-size:15px;line-height:1.1}
 body.ll-game #bigWord{font-size:58px;margin-top:58px;letter-spacing:.08em}
@@ -768,7 +769,7 @@ body.ll-game #cpSprintGlow{position:absolute;right:12px;top:8px;font-size:15px;p
   background:none;box-shadow:none;text-shadow:0 0 12px rgba(255,46,99,.9),0 0 26px rgba(255,46,99,.5)}
 /* 次要行收进更多：加时·定时/说一句/力度/自动节奏/冲刺设置/提示 */
 body.ll-game #cpSprintSet,body.ll-game .cp-hint,body.ll-game #cpTimer,
-body.ll-game .cp-introw,body.ll-game .cp-intdotsrow,body.ll-game #cpLines{display:none!important}
+body.ll-game .cp-introw,body.ll-game .cp-intdotsrow{display:none!important}
 body.ll-game .cp-presets{position:absolute;left:12px;top:50px;display:flex;gap:7px}
 body.ll-game .cp-presets{max-width:calc(100% - 88px)}
 body.ll-game .cp-presets .btn{width:auto;height:40px;min-height:40px;padding:4px 10px;font-size:12.5px;white-space:nowrap;border-radius:999px;background:rgba(255,255,255,.14);color:#f7efe8}
@@ -781,7 +782,11 @@ body.ll-game #rolePanels:has(#cpGrant) .cp-presets .presetbtn{display:none}
 body.ll-game #rolePanels:has(#cpGrant) #cpResume{left:12px;right:auto;width:210px;font-size:13px}
 body.ll-game .cp-tools{position:static}
 body.ll-game #cpCards,body.ll-game #hReply{position:fixed;right:max(76px,calc(50vw - 194px));bottom:10px;
-  width:66px;height:44px;min-height:44px;font-size:13px;padding:4px 2px;z-index:31;
+  width:62px;height:44px;min-height:44px;font-size:12.5px;padding:4px 2px;z-index:31;
+  background:rgba(255,255,255,.18);backdrop-filter:blur(8px);color:#f7efe8;border-radius:999px}
+/* 说一句紧挨指令卡/回应卡左边：输入框 + 说一句 + 卡 + 发送 */
+body.ll-game #cpLines,body.ll-game #hLines{position:fixed;right:max(144px,calc(50vw - 126px));bottom:10px;
+  width:62px;height:44px;min-height:44px;font-size:12.5px;padding:4px 2px;z-index:31;
   background:rgba(255,255,255,.18);backdrop-filter:blur(8px);color:#f7efe8;border-radius:999px}
 /* 被控：我快到了大按钮 + 求你让我去/我忍住了/求饶/不舒服先停；说一句进更多，回应卡在底部 */
 body.ll-game .holderstage{display:block;margin:0!important}
@@ -789,7 +794,6 @@ body.ll-game .holderstage>.card{position:absolute;left:0;right:0;top:0;height:va
 body.ll-game .holderbtns{position:absolute;left:12px;right:12px;top:6px;display:flex;flex-wrap:wrap;gap:7px}
 body.ll-game .holderbtns .btn{flex:1;min-height:42px;font-size:13.5px;padding:6px 4px;border-radius:999px;white-space:nowrap}
 body.ll-game .holderbtns .wide{flex:1 1 100%;min-height:50px;font-size:16px}
-body.ll-game #hLines{display:none!important}
 body.ll-game #hFloat{position:absolute;left:12px;bottom:0;margin:0!important;font-size:12px;text-shadow:0 1px 8px rgba(0,0,0,.85)}
 body.ll-game .ebbwrap{position:fixed;right:max(68px,calc(50vw - 202px));bottom:70px;
   width:36px;height:158px;padding:0;z-index:25}
@@ -812,10 +816,9 @@ body.ll-game #gChatList .chatmsg.me{background:rgba(0,0,0,.34)}
 body.ll-game #gChatList .chatmsg.sys{background:none;padding:2px 0;text-align:left}
 body.ll-game #gQuickRow{display:none}
 body.ll-game #gChatBar{position:absolute;left:10px;right:10px;bottom:10px;gap:7px}
-body.ll-game #gChatInput{margin-right:76px;height:44px;border-radius:999px}
+body.ll-game #gChatInput{margin-right:144px;height:44px;border-radius:999px;min-width:0}
 body.ll-game #gChatSend{flex:none;width:58px;height:44px;min-height:44px;padding:4px 2px;border-radius:999px}
 body.ll-game #gChatMeta{position:absolute;inset:0;pointer-events:none;margin:0!important}
-body.ll-game #gHeartBtn{pointer-events:auto}
 body.ll-game #voicePanelCard{position:absolute;left:10px;right:118px;bottom:calc(var(--ll-bottom) + 6px);
   max-height:38dvh;overflow-y:auto;z-index:40;background:rgba(30,10,22,.94);border-radius:18px;padding:14px;margin:0!important}
 /* 更多菜单里的次要功能区 */
@@ -834,7 +837,9 @@ body.ll-game:has(#stageBox.live2d-mode) #rolePanels .presetbtn.on{background:#F3
 body.ll-game:has(#stageBox.live2d-mode) #rolePanels .btn.danger{background:#A32938;color:#F7EFE8}
 body.ll-game:has(#stageBox.live2d-mode) #gChatInput{background:rgba(90,40,60,.22);color:#4a1428}
 body.ll-game:has(#stageBox.live2d-mode) #cpCards,
-body.ll-game:has(#stageBox.live2d-mode) #hReply{background:rgba(90,40,60,.32);color:#fff}
+body.ll-game:has(#stageBox.live2d-mode) #hReply,
+body.ll-game:has(#stageBox.live2d-mode) #cpLines,
+body.ll-game:has(#stageBox.live2d-mode) #hLines{background:rgba(90,40,60,.32);color:#fff}
 body.ll-game:has(#stageBox.live2d-mode) #ctrlMirror [data-mirror-txt],
 body.ll-game:has(#stageBox.live2d-mode) .ebbnum{color:#7a2440;text-shadow:none}
 body.ll-game:has(#stageBox.live2d-mode) .cp-bpmrow .small,body.ll-game:has(#stageBox.live2d-mode) #cpBpmNum{color:#4a1428;text-shadow:none}
@@ -1885,33 +1890,39 @@ const myMember=()=>{if(!S.room)return null;return S.room.members.find(m=>m.guest
 const myRole=()=>{const m=myMember();return m?m.role:null};
 
 /* ================= 声音（WebAudio） ================= */
-let AC=null,ACMaster=null,ACNoise=null,beatCount=0;
+let AC=null,ACMaster=null,ACNoise=null,beatCount=0;const sfxCount={tone:0,noise:0,beat:0,l2d:0};
 function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();
   ACMaster=AC.createGain();ACMaster.gain.value=1.0;
   const comp=AC.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=6;
   ACMaster.connect(comp);comp.connect(AC.destination);
   ACNoise=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);
   const d=ACNoise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-}catch(e){}}if(AC&&AC.state==="suspended")AC.resume();return AC}
+}catch(e){}}if(AC&&AC.state!=="running"){try{const r=AC.resume();if(r&&r.catch)r.catch(()=>{})}catch(e){}}return AC}
 /* iOS/安卓浏览器要求用户手势后才能出声：第一次点按就解锁，之后节拍/音效才真的响。
    旧版只在节拍回调里建 AudioContext（非手势），手机上一直挂起=没声音。 */
-function sfxUnlock(){if(!S.settings.soundOn)return;const c=ac();if(!c)return;
-  if(c.state==="suspended")c.resume();
+function sfxUnlock(){if(!S.settings.soundOn)return;
+  /* iOS:等待匹配/切后台/锁屏/来电后 AudioContext 进入 interrupted（不是 suspended），
+     旧代码只对 suspended 调 resume，于是双人等匹配后整局无声；单人点开即玩不触发。
+     只要不是 running 就 resume；手势内调用才有效，所以每次点按都走这里。 */
+  try{if(navigator.audioSession&&navigator.audioSession.type!=="play-and-record")navigator.audioSession.type="playback"}catch(e){}
+  const c=ac();if(!c)return;
+  if(c.state!=="running"){try{const r=c.resume();if(r&&r.catch)r.catch(()=>{})}catch(e){}}
   /* iOS 手势内播一个静音 buffer，把音频通道真正打开 */
   try{const src=c.createBufferSource();src.buffer=c.createBuffer(1,1,c.sampleRate);
     src.connect(c.destination);src.start(0)}catch(e){}}
 ["pointerdown","touchstart","touchend","click","keydown"].forEach(ev=>window.addEventListener(ev,sfxUnlock,{capture:true,passive:true}));
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&AC&&AC.state==="suspended")AC.resume()});
-window.addEventListener("pageshow",()=>{if(AC&&AC.state==="suspended")AC.resume()});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&AC&&AC.state!=="running"){try{AC.resume()}catch(e){}}});
+window.addEventListener("pageshow",()=>{if(AC&&AC.state!=="running"){try{AC.resume()}catch(e){}}});
+window.addEventListener("focus",()=>{if(AC&&AC.state!=="running"){try{AC.resume()}catch(e){}}});
 function sfxReady(){const c=ac();return (c&&c.state==="running")?c:null}
-function tone(f0,f1,dur,type,gain,when=0){if(!S.settings.soundOn)return;const c=sfxReady();if(!c)return;
+function tone(f0,f1,dur,type,gain,when=0){if(!S.settings.soundOn)return;const c=sfxReady();if(!c)return;sfxCount.tone++;
   const t=c.currentTime+when,o=c.createOscillator(),g=c.createGain();
   o.type=type;o.frequency.setValueAtTime(Math.max(20,f0),t);
   o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);
   g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(gain,t+.005);
   g.gain.exponentialRampToValueAtTime(.0001,t+dur);
   o.connect(g);g.connect(ACMaster);o.start(t);o.stop(t+dur+.03)}
-function noiseHit(dur,gain,f0,f1,type="bandpass",q=1,when=0,attack=.004){if(!S.settings.soundOn)return;const c=sfxReady();if(!c)return;
+function noiseHit(dur,gain,f0,f1,type="bandpass",q=1,when=0,attack=.004){if(!S.settings.soundOn)return;const c=sfxReady();if(!c)return;sfxCount.noise++;
   const t=c.currentTime+when,src=c.createBufferSource();src.buffer=ACNoise;src.loop=true;
   const fl=c.createBiquadFilter();fl.type=type;fl.Q.value=q;
   fl.frequency.setValueAtTime(f0,t);fl.frequency.exponentialRampToValueAtTime(Math.max(30,f1),t+dur);
@@ -1921,7 +1932,7 @@ function noiseHit(dur,gain,f0,f1,type="bandpass",q=1,when=0,attack=.004){if(!S.s
   src.connect(fl);fl.connect(g);g.connect(ACMaster);src.start(t);src.stop(t+dur+.03)}
 function blip(freq=880,dur=.07,type="sine",gain=.12,when=0){tone(freq,freq,dur,type,gain,when)}
 function l2dModeOf(surface){try{return !!(surface&&L2D_SURFACES[surface]&&L2D_SURFACES[surface].mode==="live2d")}catch(e){return false}}
-function beatTick(ctx,surface){if(!S.settings.beatSound)return;ctx=ctx||{};beatCount++;
+function beatTick(ctx,surface){if(!S.settings.beatSound)return;ctx=ctx||{};beatCount++;sfxCount.beat++;
   const accent=beatCount%4===1,prog=clamp((ctx.progress||0)/100,0,1),l2d=l2dModeOf(surface);
   /* 低频重拍（手机扬声器也听得见）+ 高频拍点；Live2D 舞台时主站只留软重拍，
      拍点让给 Live2D 的深插声，避免两条时钟错相位打架 */
@@ -1942,7 +1953,7 @@ function climaxCue(){noiseHit(.7,.22,900,2600,"bandpass",1.1);
   tone(140,50,.3,"sine",.55);tone(140,50,.3,"sine",.45,.16);tone(140,50,.36,"sine",.4,.34)}
 /* Live2D iframe 把深插/抽出/喘息/高潮事件发回父页面播放：
    父页面已被用户点按解锁，iframe 自己在 iOS 上没手势就出不了声 */
-function l2dSfx(kind,strength){const s=clamp(strength||1,.3,1.8),r=.92+Math.random()*.16;
+function l2dSfx(kind,strength){sfxCount.l2d++;const s=clamp(strength||1,.3,1.8),r=.92+Math.random()*.16;
   if(kind==="deep"){noiseHit(.115,.52*s,1150*r,320,"bandpass",1.05);
     tone(138,54,.15,"sine",.52*s);tone(640*r,185,.095,"sine",.24*s)}
   else if(kind==="pull"){noiseHit(.17,.21*s,420,1180*r,"bandpass",2.3);tone(335,630*r,.14,"sine",.085*s)}
@@ -1967,7 +1978,7 @@ function sfxWatch(key,st){const p=sfxPrev[key];const now=performance.now();
   }
   if(st._hb===undefined)st._hb=p?p._hb:0;
   sfxPrev[key]=st}
-window.__sfx={state:()=>AC?AC.state:"none",beatTick,l2dSfx,unlock:sfxUnlock};
+window.__sfx={state:()=>AC?AC.state:"none",ctx:()=>AC,beatTick,l2dSfx,unlock:sfxUnlock,count:()=>Object.assign({},sfxCount),settings:()=>({soundOn:S.settings.soundOn,beatSound:S.settings.beatSound,tipSound:S.settings.tipSound,heartbeat:S.settings.heartbeat})};
 function speak(text){if(!S.settings.tts||!("speechSynthesis" in window))return;try{const u=new SpeechSynthesisUtterance(text);u.lang="zh-CN";u.rate=1.02;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 function vibrate(p){if(S.settings.vibrate&&navigator.vibrate)try{navigator.vibrate(p)}catch(e){}}
 
@@ -4600,7 +4611,6 @@ function llMoreHTML(){
   ${counters?`<div class="ll-more-counters">${esc(counters)}</div>`:""}
   <div class="ll-more-grid">
     ${role==="controller"?`<button class="btn" data-llmore="timer">加时 · 定时</button>`:""}
-    <button class="btn" data-llmore="lines">说一句</button>
     <button class="btn" data-llmore="emoji">表情和快捷语</button>
     ${role==="controller"?`<button class="btn" data-llmore="sprintset">冲刺设置</button>`:""}
     <button class="btn" data-llmore="cover">遮住屏幕</button>
@@ -5147,10 +5157,8 @@ function layoutEnsure(key,sessionId){
   const cls="ll-"+key;
   if(st.mode==="live"&&!document.body.classList.contains(cls)){
     document.body.classList.add(cls);
-    const heart=$("#gHeartBtn");if(heart&&key==="game")heart.textContent="喝彩";
   }else if(st.mode!=="live"&&document.body.classList.contains(cls)){
     document.body.classList.remove(cls);
-    const heart=$("#gHeartBtn");if(heart&&key==="game")heart.textContent="加心动";
   }
 }
 function layoutLeaveViews(view){
