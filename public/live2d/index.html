@@ -731,7 +731,7 @@ function sfxCtx() {
       for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     } catch (e) {}
   }
-  if (sfxAC && sfxAC.state === 'suspended') sfxAC.resume();
+  if (sfxAC && sfxAC.state !== 'running') { try { var _r=sfxAC.resume(); if(_r&&_r.catch)_r.catch(function(){}); } catch(e){} }
   return (sfxAC && sfxAC.state === 'running') ? sfxAC : null;
 }
 function sfxUnlockLocal() { if (!sfxEmbed && sfxOn) sfxCtx(); }
