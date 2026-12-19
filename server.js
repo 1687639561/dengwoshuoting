@@ -237,7 +237,19 @@ function serveStatic(req, res, urlPath) {
     res.end('not found');
     return;
   }
-  res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream' });
+  const ext = path.extname(file).toLowerCase();
+  const st = fs.statSync(file);
+  const etag = '"' + st.size + '-' + Math.floor(st.mtimeMs) + '"';
+  /* html/js/css 必须协商缓存：否则手机浏览器拿旧版 index.html，新功能/音效永远不生效 */
+  const cache = ['.html', '.js', '.css', '.json'].includes(ext)
+    ? 'no-cache, must-revalidate' : 'public, max-age=86400';
+  const headers = {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Cache-Control': cache, ETag: etag,
+    'Last-Modified': st.mtime.toUTCString(),
+  };
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); res.end(); return; }
+  res.writeHead(200, headers);
   fs.createReadStream(file).pipe(res);
 }
 
@@ -1228,7 +1240,8 @@ function senderPool(ctx, type, zone) {
     .reduce((items, e) => items.concat(e.deck.items.map((item) => ({ item, deck: e.deck, source: e.source }))), []);
 }
 actions['card.send'] = (ctx) => {
-  const m = requireMember(ctx, ['controller', 'holder']);
+  /* 指令卡只有主控能发；被控用回应卡（reply.send），接口层拦越权 */
+  const m = requireMember(ctx, ['controller']);
   const room = ctx.room, b = ctx.body;
   requireGame(ctx, GAME_PHASES);
   let card = null, source = 'official';
@@ -1276,8 +1289,9 @@ actions['card.send'] = (ctx) => {
     }
   }
   emit(room, 'card_sent', ctx.guest.id, {
+    kind: 'instruction', audience: 'controller', role: m.role,
     cardId: card.id, body: card.body, category: card.category,
-    source: source === 'created' ? 'TA 自己写的' : source === 'imported' ? 'TA 带来的卡' : '现成的卡',
+    source: source === 'created' ? '自己写的' : source === 'imported' ? '带来的卡' : '现成的卡',
   });
   pushChat(room, 'card', card.body, ctx.guest);
 };
@@ -1296,8 +1310,38 @@ actions['line.send'] = (ctx) => {
     if (!found) throw { code: 'LINE_NOT_AVAILABLE' };
     body = found.item.body;
   } else throw { code: 'LINE_NOT_AVAILABLE' };
-  emit(room, 'line_sent', ctx.guest.id, { body, zone });
+  emit(room, 'line_sent', ctx.guest.id, { kind: 'line', audience: m.role, role: m.role, body, zone });
   pushChat(room, 'line', body, ctx.guest);
+};
+actions['reply.send'] = (ctx) => {
+  /* 回应卡只有被控能发；主控用指令卡（card.send） */
+  const m = requireMember(ctx, ['holder']);
+  const room = ctx.room, b = ctx.body;
+  requireGame(ctx, GAME_PHASES);
+  let card = null, source = 'official';
+  if (b.customText != null) {
+    const text = String(b.customText).trim();
+    if (!text || text.length > 48 || filtered(text)) throw { code: 'CONTENT_FILTERED' };
+    card = { id: null, category: ['回应', '求饶', '表态'].includes(b.category) ? b.category : '回应', body: text };
+    source = 'created';
+  } else {
+    const pool = senderPool(ctx, 'reply');
+    let found = null;
+    if (b.cardId) found = pool.find((p) => p.item.id === b.cardId);
+    else if (b.deckId && b.cardIndex != null) {
+      const deck = db.decks.find((d) => d.id === b.deckId && d.type === 'reply');
+      if (deck && pool.some((p) => p.deck.id === deck.id)) found = { item: deck.items[Number(b.cardIndex)], deck, source: pool.find((p) => p.deck.id === deck.id).source };
+    }
+    if (!found || !found.item) throw { code: 'CARD_NOT_AVAILABLE' };
+    card = found.item;
+    source = found.source === 'official' ? 'official' : found.deck.ownerId === ctx.guest.id ? 'created' : 'imported';
+  }
+  emit(room, 'reply_sent', ctx.guest.id, {
+    kind: 'reply', audience: 'holder', role: m.role,
+    cardId: card.id, body: card.body, category: card.category,
+    source: source === 'created' ? '自己写的' : source === 'imported' ? '带来的卡' : '现成的卡',
+  });
+  pushChat(room, 'reply', card.body, ctx.guest);
 };
 /* ---------------- holder responses */
 actions['holder.almost'] = (ctx) => {
@@ -1987,7 +2031,7 @@ function effectiveInUseDecks(guestId, type, zone) {
   const official = db.decks.filter((d) => d.ownerId === 'official' && d.type === type && deckUsable(d));
   // cards: official cards follow the user's own deck unless every in-use deck opts out;
   // lines: the official set is the default for any zone without a set of the user's own.
-  const follow = type === 'card' ? (!own.length || own.some((o) => o.deck.alsoOfficial !== false)) : !own.length;
+  const follow = (type === 'card' || type === 'reply') ? (!own.length || own.some((o) => o.deck.alsoOfficial !== false)) : !own.length;
   return own.concat(follow ? official.map((deck) => ({ deck, source: 'official' })) : []);
 }
 function deckView(deck, viewerId) {
@@ -1998,7 +2042,7 @@ function deckView(deck, viewerId) {
   const inUseZones = rels.filter((r) => r.relation === 'in_use').map((r) => r.zone).filter(Boolean);
   const categoryCounts = {};
   for (const item of deck.items) {
-    const key = deck.type === 'card' ? item.category : (item.zone || '说停用');
+    const key = deck.type === 'line' ? (item.zone || '说停用') : item.category;
     categoryCounts[key] = (categoryCounts[key] || 0) + 1;
   }
   return {
@@ -2011,7 +2055,7 @@ function deckView(deck, viewerId) {
     status: deck.status, reviewStatus: deck.reviewStatus || 'approved', likeCount: deck.likeCount, importCount: deck.importCount,
     itemCount: deck.items.length, categoryCounts,
     usable: deckUsable(deck) && deckAccessible(deck, viewerId),
-    alsoOfficial: deck.type === 'card' && deck.alsoOfficial !== false,
+    alsoOfficial: (deck.type === 'card' || deck.type === 'reply') && deck.alsoOfficial !== false,
     relation: inUseZones.length ? 'in_use' : rels.length ? 'collected' : null,
     source: rels.length ? rels[0].source : null,
     inUse: inUseZones.length > 0, inUseZones,
@@ -2023,7 +2067,7 @@ function deckDetail(deck, viewerId) {
   return Object.assign(deckView(deck, viewerId), { items: deck.items });
 }
 function handleDecksList(req, res, guest, query) {
-  const type = query.get('type') === 'line' ? 'line' : 'card';
+  const type = ['line', 'reply'].includes(query.get('type')) ? query.get('type') : 'card';
   const sort = query.get('sort') || 'hot';
   const tag = query.get('tag');
   const q = String(query.get('q') || '').trim().toLowerCase();
@@ -2053,7 +2097,7 @@ async function handleDeckSave(req, res, guest) {
   if (guestMuted(req, res, guest)) return;
   const body = await readBody(req);
   if (!body) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
-  const type = body.type === 'line' ? 'line' : 'card';
+  const type = ['line', 'reply'].includes(body.type) ? body.type : 'card';
   const items = Array.isArray(body.items) ? body.items : [];
   if (items.length > 30) return fail(res, 'DECK_TOO_LARGE', '每套最多 30 条。');
   const OPENNESS = ['不用', '凶一点的话', '羞耻任务', '一点点疼', '会震动的玩具', '可以放进去的玩具', '吸的玩具'];
@@ -2065,13 +2109,16 @@ async function handleDeckSave(req, res, guest) {
     if (type === 'card') {
       if (!['继续', '慢一点', '停', '随时'].includes(raw.category)) return fail(res, 'PARAM_OUT_OF_RANGE', '卡片分类不对。');
       cleanItems.push({ id: raw.id || uid('card'), category: raw.category, body: text, opennessReq: OPENNESS.includes(raw.opennessReq) ? raw.opennessReq : '不用', sortOrder: cleanItems.length });
+    } else if (type === 'reply') {
+      if (!['回应', '求饶', '表态'].includes(raw.category)) return fail(res, 'PARAM_OUT_OF_RANGE', '回应卡分类不对。');
+      cleanItems.push({ id: raw.id || uid('reply'), category: raw.category, body: text, audience: 'holder', sortOrder: cleanItems.length });
     } else {
       if (!['说停用', '忍住用'].includes(raw.zone)) return fail(res, 'PARAM_OUT_OF_RANGE', '句集分区不对。');
       cleanItems.push({ id: raw.id || uid('line'), zone: raw.zone, category: String(raw.category || '撩一下'), body: text, sortOrder: cleanItems.length });
     }
   }
   // a deck is only a deck when it holds content: never create or keep an empty one
-  if (!cleanItems.length) return fail(res, 'DECK_EMPTY', type === 'card' ? '卡组至少要有 1 张卡片，整组删除请用「删除卡组」。' : '句集至少要有 1 句，整套删除请用「删除句集」。');
+  if (!cleanItems.length) return fail(res, 'DECK_EMPTY', type === 'line' ? '句集至少要有 1 句，整套删除请用「删除句集」。' : '卡组至少要有 1 张卡片，整组删除请用「删除卡组」。');
   let deck = body.id ? db.decks.find((d) => d.id === body.id && d.ownerId === guest.id) : null;
   if (body.id && !deck) return fail(res, 'TARGET_NOT_FOUND', '找不到这个套组。');
   if (!deck) {
@@ -2083,12 +2130,12 @@ async function handleDeckSave(req, res, guest) {
     };
     db.decks.push(deck);
     // new card decks become in_use automatically (spec §8.1); line sets do not
-    db.userDecks.push({ userId: guest.id, deckId: deck.id, relation: type === 'card' ? 'in_use' : 'collected', source: 'created', zone: null });
+    db.userDecks.push({ userId: guest.id, deckId: deck.id, relation: type === 'line' ? 'collected' : 'in_use', source: 'created', zone: null });
   }
   deck.name = String(body.name || deck.name || '未命名').slice(0, 30);
   if (Array.isArray(body.tags)) deck.tags = body.tags.slice(0, 3).map(String);
   if (body.signature !== undefined) deck.signature = body.signature ? String(body.signature).slice(0, 20) : null;
-  if (type === 'card' && typeof body.alsoOfficial === 'boolean') deck.alsoOfficial = body.alsoOfficial;
+  if (type !== 'line' && typeof body.alsoOfficial === 'boolean') deck.alsoOfficial = body.alsoOfficial;
   deck.items = cleanItems;
   deck.updatedAt = Date.now();
   store.save();
@@ -2625,10 +2672,12 @@ async function handleAdminPostConfig(req, res, ctx) {
   const hasContent = (list) => Array.isArray(list) && list.some((x) => x && String(x.body || '').trim());
   const officialCards = hasContent(body.config.officialCards) ? body.config.officialCards : null;
   const officialLines = hasContent(body.config.officialLines) ? body.config.officialLines : null;
+  const officialReplies = hasContent(body.config.officialReplies) ? body.config.officialReplies : null;
   if (Array.isArray(body.config.officialCards) && !officialCards) officialIgnored.push('officialCards');
   if (Array.isArray(body.config.officialLines) && !officialLines) officialIgnored.push('officialLines');
-  if (publish && (officialCards || officialLines)) {
-    official = store.setOfficialContent(officialCards, officialLines);
+  if (Array.isArray(body.config.officialReplies) && !officialReplies) officialIgnored.push('officialReplies');
+  if (publish && (officialCards || officialLines || officialReplies)) {
+    official = store.setOfficialContent(officialCards, officialLines, officialReplies);
   }
   const before = { version: db.config.version, config: store.effectiveConfig() };
   const result = store.saveAdminConfig(body.config, publish, {

@@ -139,6 +139,7 @@ function defaultAdminConfig() {
     edge: { width: 8, breath80: 2400, breath100: 900, enter80: 80, exit80: 76, enter100: 100, exit100: 96 },
     officialCards: null,
     officialLines: null,
+    officialReplies: null,
     grayConfig: null,
     schedules: [],
     features: defaultFeatures(),
@@ -316,7 +317,7 @@ function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringi
 /** Fields that form the effective (published) config view on db.config. */
 const CONFIG_FIELDS = [
   'announcements', 'texts', 'quick', 'emojis', 'cheers', 'style', 'stageFx', 'sprintFx', 'stage', 'sprint', 'edge',
-  'officialCards', 'officialLines', 'grayConfig', 'schedules', 'features', 'rules',
+  'officialCards', 'officialLines', 'officialReplies', 'grayConfig', 'schedules', 'features', 'rules',
   'titles', 'sensitive',
 ];
 function configView() {
@@ -336,7 +337,7 @@ function officialContent() {
     const d = db.decks.find((x) => x.ownerId === 'official' && x.type === type);
     return d ? clone(d.items || []) : [];
   };
-  return { cards: pick('card'), lines: pick('line') };
+  return { cards: pick('card'), lines: pick('line'), replies: pick('reply') };
 }
 
 /** Persist a published config snapshot, bump version, append history. */
@@ -868,12 +869,41 @@ function seedOfficial() {
   save(true);
 }
 seedOfficial();
+/* 回应卡（被控用）：旧库只有指令卡/说一句时补种官方回应卡，不动已有内容 */
+function ensureOfficialReply() {
+  if (db.decks.some((d) => d.ownerId === 'official' && d.type === 'reply')) return;
+  const now = Date.now();
+  const reply = (category, body) => ({ id: uid('reply'), category, body, audience: 'holder', sortOrder: 0 });
+  const replies = [
+    reply('回应', '听到了，我跟着你的节奏。'),
+    reply('回应', '好，我不动，等你说。'),
+    reply('回应', '嗯，我在忍，你看着我。'),
+    reply('回应', '知道了，就这个速度。'),
+    reply('求饶', '求你了，让我动一下……'),
+    reply('求饶', '我真的快忍不住了。'),
+    reply('求饶', '慢一点好不好，我受不了了。'),
+    reply('求饶', '让我去嘛，就这一次。'),
+    reply('表态', '我忍住了，你夸夸我。'),
+    reply('表态', '我乖不乖？'),
+    reply('表态', '我听你的，你说了算。'),
+    reply('表态', '再忍一会儿，我可以的。'),
+  ];
+  replies.forEach((r, i) => { r.sortOrder = i; });
+  db.decks.push({
+    id: uid('deck'), type: 'reply', ownerId: 'official', name: '回应卡 · 官方（被控用）',
+    tags: ['官方'], signature: null, shareCode: randomCode(6), status: 'published',
+    reviewStatus: 'approved', reviewedAt: 0, reviewedBy: null, reportCount: 0,
+    likeCount: 0, importCount: 0, likedBy: [], items: replies, createdAt: now, updatedAt: now,
+  });
+  save(true);
+}
+ensureOfficialReply();
 
 /** Ensure a guest has the official decks marked in_use (default pool). */
 function ensureOfficialInUse(userId) {
   for (const d of db.decks) {
     if (d.ownerId !== 'official') continue;
-    if (d.type === 'card') {
+    if (d.type === 'card' || d.type === 'reply') {
       if (!db.userDecks.some((r) => r.userId === userId && r.deckId === d.id)) {
         db.userDecks.push({ userId, deckId: d.id, relation: 'in_use', source: 'official', zone: null });
       }
@@ -887,7 +917,7 @@ function ensureOfficialInUse(userId) {
   }
 }
 
-function setOfficialContent(cards, lines) {
+function setOfficialContent(cards, lines, replies) {
   const now = Date.now();
   const cleanCards = Array.isArray(cards) ? cards.slice(0, 80).map((x, i) => ({
     id: String(x.id || 'card_' + i).slice(0, 40),
@@ -916,6 +946,18 @@ function setOfficialContent(cards, lines) {
   if (withLines) {
     const d = findDeck('line');
     if (d) { d.items = cleanLines; d.updatedAt = now; }
+  }
+  const cleanReplies = Array.isArray(replies) ? replies.slice(0, 80).map((x, i) => ({
+    id: String(x.id || 'reply_' + i).slice(0, 40),
+    category: ['回应', '求饶', '表态'].includes(x.category) ? x.category : '回应',
+    body: String(x.body || '').slice(0, 60),
+    audience: 'holder',
+    sortOrder: i,
+  })).filter((x) => x.body) : null;
+  if (hasContent(replies)) {
+    ensureOfficialReply();
+    const d = findDeck('reply');
+    if (d) { d.items = cleanReplies; d.updatedAt = now; }
   }
   save(true);
   return officialContent();
