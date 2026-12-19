@@ -103,7 +103,7 @@ function defaultFeatures() {
 /** Rule defaults mirror the CFG subset that server.js is allowed to override. */
 function defaultRules() {
   return {
-    tickMs: 100, sampleMs: 1000, countdownMs: 3000, reconnectGraceMs: 60000,
+    tickMs: 100, sampleMs: 1000, countdownMs: 3000, reconnectGraceMs: 300000,
     waitingTtlMs: 30 * 60000, settledRetentionMs: 10 * 60000,
     matchTimeoutMs: 60000, waitlistConfirmMs: 30000,
     kAnchorBpm: 55, kAnchor: 0.13, kExponent: 0.72, durationScaleCap: 3,
@@ -135,6 +135,8 @@ function defaultAdminConfig() {
     sprintFx: { preset: 'classic', layers: { rings: true, flow: true, particles: true, orbit: true, copy: true, shock: false, rays: false, vortex: false, bloom: false } },
     /* 舞台样式：original=原版大字舞台（默认），live2d=Live2D 舞台；live2d 为其效果开关 */
     stage: { mode: 'original', live2d: { fxMaster: true, frequencyFx: true, splash: true, bubbles: true } },
+    /* 对局布局：original=原版布局（默认），live=直播布局；后台「布局设置」模块切换 */
+    layout: 'original',
     sprint: null,
     edge: { width: 8, breath80: 2400, breath100: 900, enter80: 80, exit80: 76, enter100: 100, exit100: 96 },
     officialCards: null,
@@ -309,6 +311,8 @@ function normalizeAdminConfig(input, depth) {
       },
     };
   }
+  /* 对局布局只接受 original/live，默认原版 */
+  out.layout = input.layout === 'live' ? 'live' : 'original';
   return out;
 }
 
@@ -316,7 +320,7 @@ function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringi
 
 /** Fields that form the effective (published) config view on db.config. */
 const CONFIG_FIELDS = [
-  'announcements', 'texts', 'quick', 'emojis', 'cheers', 'style', 'stageFx', 'sprintFx', 'stage', 'sprint', 'edge',
+  'announcements', 'texts', 'quick', 'emojis', 'cheers', 'style', 'stageFx', 'sprintFx', 'stage', 'layout', 'sprint', 'edge',
   'officialCards', 'officialLines', 'officialReplies', 'grayConfig', 'schedules', 'features', 'rules',
   'titles', 'sensitive',
 ];
@@ -446,6 +450,14 @@ try {
   if (!Array.isArray(cfg.sensitive.bannedWords)) cfg.sensitive.bannedWords = DEFAULT_BANNED_WORDS.slice();
   if (!Array.isArray(cfg.schedules)) cfg.schedules = [];
   if (!cfg.stage || typeof cfg.stage !== 'object') cfg.stage = clone(def.stage);
+  if (cfg.layout !== 'live') cfg.layout = 'original';
+  /* 一次性迁移：掉线宽限 60s -> 5min。旧已发布配置里存的 60000 会覆盖新默认，
+     首次启动时把各副本里的旧值改成 300000；之后后台再改多少都尊重（标记防重复）。 */
+  if (!db._grace5mMigrated) {
+    db._grace5mMigrated = true;
+    const bump = (c) => { if (c && c.rules && Number(c.rules.reconnectGraceMs) === 60000) c.rules.reconnectGraceMs = 300000; };
+    bump(cfg); bump(cfg.published); bump(cfg.draft); bump(cfg.grayConfig);
+  }
   db.config = cfg;
   if (!db.config.published) db.config.published = clone(cfg);
 

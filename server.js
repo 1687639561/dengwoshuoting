@@ -29,7 +29,7 @@ const CFG = {
   tickMs: 100,
   sampleMs: 1000,
   countdownMs: 3000,
-  reconnectGraceMs: 60000,     // disconnect -> dissolve after 60s without any poll/action
+  reconnectGraceMs: 300000,    // disconnect -> dissolve after 5min without any poll/action
   waitingTtlMs: 30 * 60000,    // waiting room expiry
   settledRetentionMs: 10 * 60000,
   matchTimeoutMs: 60000,
@@ -828,7 +828,7 @@ function roomTick(room, dtMs) {
     if (room.phase === 'waiting' && now > room.expiresAt) dissolve(room, 'expired');
     // settled retention
     if (room.phase === 'settled' && room.game && now - room.game.settledRecord.endedAt > CFG.settledRetentionMs) dissolve(room, 'ended');
-    // disconnect grace: a member silent for >60s during a live game counts as left
+    // disconnect grace: a member silent for >5min during a live game counts as left
     if (['countdown', 'playing', 'stopped', 'sprinting', 'paused', 'awaiting_verdict'].includes(room.phase)) {
       for (const m of room.members) {
         if (now - m.lastSeenAt > CFG.reconnectGraceMs) { dissolve(room, 'peer_left'); break; }
