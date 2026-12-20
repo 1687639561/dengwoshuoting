@@ -322,8 +322,11 @@ function roleOf(room, guestId) {
 }
 
 /** Assign roles from two preferences. Returns [roleForA, roleForB]. */
+function normRolePref(p) {
+  return (p === '说停' || p === 'controller') ? '说停' : (p === '忍住' || p === 'holder') ? '忍住' : '都可以';
+}
 function assignRoles(prefA, prefB) {
-  const want = (p) => (p === '说停' ? 'controller' : p === '忍住' ? 'holder' : null);
+  const want = (p) => { const n = normRolePref(p); return n === '说停' ? 'controller' : n === '忍住' ? 'holder' : null; };
   const a = want(prefA), b = want(prefB);
   if (a && b && a !== b) return [a, b];
   if (a && !b) return [a, a === 'controller' ? 'holder' : 'controller'];
@@ -947,16 +950,16 @@ actions['room.create'] = (ctx) => {
     hostUserId: guest.id, mode,
     durationMin, durationMax, plannedSeconds: Math.round(plannedMinutes * 60),
   });
-  room.hostRolePref = b.rolePref || '都可以';
+  room.hostRolePref = normRolePref(b.rolePref);
   if (mode === 'solo') {
     addMember(room, guest.id, 'solo');
     emit(room, 'member_joined', guest.id, { guestId: guest.id, role: 'solo' });
     checkReady(room); // solo starts countdown immediately
   } else {
-    const pref = b.rolePref;
+    const pref = normRolePref(b.rolePref);
     const role = pref === '说停' ? 'controller' : pref === '忍住' ? 'holder' : null;
     const m = addMember(room, guest.id, role);
-    m.rolePref = pref || '都可以';
+    m.rolePref = pref;
     emit(room, 'member_joined', guest.id, { guestId: guest.id, role });
   }
   if (b.clientActionId) store.createIdem.set(idemKey, room.code);
@@ -983,7 +986,7 @@ actions['join'] = (ctx) => {
   room.plannedSeconds = Math.round(plannedMin * 60);
   room.durationRange = { min: interMin, max: interMax };
   // roles fixed at join
-  const joinerPref = b.rolePref || profile.rolePref || '都可以';
+  const joinerPref = normRolePref(b.rolePref || profile.rolePref);
   const [hostRole, joinerRole] = assignRoles(host ? host.rolePref || room.hostRolePref || '都可以' : '都可以', joinerPref);
   if (host) host.role = hostRole;
   const m = addMember(room, guest.id, joinerRole);
@@ -2332,13 +2335,13 @@ async function handleInviteCreate(req, res, guest) {
     hostUserId: guest.id, mode: 'duo',
     durationMin: prof.durationMin, durationMax: prof.durationMax, plannedSeconds: planned * 60,
   });
-  room.hostRolePref = prof.rolePref;
-  const m = addMember(room, guest.id, prof.rolePref === '说停' ? 'controller' : prof.rolePref === '忍住' ? 'holder' : null);
-  m.rolePref = prof.rolePref;
+  room.hostRolePref = normRolePref(prof.rolePref);
+  const m = addMember(room, guest.id, normRolePref(prof.rolePref) === '说停' ? 'controller' : normRolePref(prof.rolePref) === '忍住' ? 'holder' : null);
+  m.rolePref = normRolePref(prof.rolePref);
   emit(room, 'member_joined', guest.id, { guestId: guest.id, role: m.role });
   const invite = {
     id: uid('inv'), fromUserId: guest.id, toUserId: target.id, roomCode: room.code,
-    roleOffer: ['controller', 'holder'].includes(body.roleOffer) ? body.roleOffer : 'holder',
+    roleOffer: body.roleOffer === 'controller' ? 'holder' : body.roleOffer === 'holder' ? 'controller' : 'holder', /* roleOffer 传的是邀请人自己的偏好，存给被邀请者的是对方角色 */
     status: 'pending', createdAt: Date.now(),
   };
   db.invites.push(invite);
@@ -2387,12 +2390,15 @@ function matchCompatible(aProf, bProf, aId, bId) {
   const seekOk = (seek, self) => seek === '不限' || self === '不限' || seek === self;
   if (!seekOk(aProf.genderSeek, bProf.genderSelf) || !seekOk(bProf.genderSeek, aProf.genderSelf)) return false;
   if (Math.max(aProf.durationMin, bProf.durationMin) > Math.min(aProf.durationMax, bProf.durationMax)) return false;
-  const a = aProf.rolePref, b = bProf.rolePref;
+  const a = normRolePref(aProf.rolePref), b = normRolePref(bProf.rolePref);
   if (a !== '都可以' && b !== '都可以' && a === b) return false;
   return true;
 }
 async function handleMatchEnter(req, res, guest) {
-  const prof = db.profiles[guest.id] || store.defaultProfile(guest.id);
+  const body = await readBody(req) || {};
+  const prof = Object.assign({}, db.profiles[guest.id] || store.defaultProfile(guest.id));
+  if (body.rolePref !== undefined) prof.rolePref = normRolePref(body.rolePref);
+  else prof.rolePref = normRolePref(prof.rolePref);
   if (store.matchPool.some((e) => e.guestId === guest.id)) {
     return ok(res, { matched: false, waitingCount: store.matchPool.length });
   }

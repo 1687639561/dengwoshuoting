@@ -137,6 +137,8 @@ function defaultAdminConfig() {
     stage: { mode: 'original', live2d: { fxMaster: true, frequencyFx: true, splash: true, bubbles: true } },
     /* 对局布局：original=原版布局（默认），live=直播布局；后台「布局设置」模块切换 */
     layout: 'original',
+    /* 节拍声音：classic/muyu/drum/heartbeat/tick/drop，后台「声音设置」切换 */
+    sound: { beatStyle: 'classic' },
     sprint: null,
     edge: { width: 8, breath80: 2400, breath100: 900, enter80: 80, exit80: 76, enter100: 100, exit100: 96 },
     officialCards: null,
@@ -313,6 +315,8 @@ function normalizeAdminConfig(input, depth) {
   }
   /* 对局布局只接受 original/live，默认原版 */
   out.layout = input.layout === 'live' ? 'live' : 'original';
+  const BEAT_STYLES = ['classic', 'muyu', 'drum', 'heartbeat', 'tick', 'drop'];
+  out.sound = { beatStyle: BEAT_STYLES.includes(input.sound && input.sound.beatStyle) ? input.sound.beatStyle : 'classic' };
   return out;
 }
 
@@ -320,7 +324,7 @@ function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringi
 
 /** Fields that form the effective (published) config view on db.config. */
 const CONFIG_FIELDS = [
-  'announcements', 'texts', 'quick', 'emojis', 'cheers', 'style', 'stageFx', 'sprintFx', 'stage', 'layout', 'sprint', 'edge',
+  'announcements', 'texts', 'quick', 'emojis', 'cheers', 'style', 'stageFx', 'sprintFx', 'stage', 'layout', 'sound', 'sprint', 'edge',
   'officialCards', 'officialLines', 'officialReplies', 'grayConfig', 'schedules', 'features', 'rules',
   'titles', 'sensitive',
 ];
@@ -451,6 +455,7 @@ try {
   if (!Array.isArray(cfg.schedules)) cfg.schedules = [];
   if (!cfg.stage || typeof cfg.stage !== 'object') cfg.stage = clone(def.stage);
   if (cfg.layout !== 'live') cfg.layout = 'original';
+  if (!cfg.sound || typeof cfg.sound !== 'object') cfg.sound = { beatStyle: 'classic' };
   /* 一次性迁移：掉线宽限 60s -> 5min。旧已发布配置里存的 60000 会覆盖新默认，
      首次启动时把各副本里的旧值改成 300000；之后后台再改多少都尊重（标记防重复）。 */
   if (!db._grace5mMigrated) {
