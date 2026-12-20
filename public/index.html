@@ -975,6 +975,47 @@ body.ll-game .cp-bpmrow .small{font-size:11px}
 body.ll-game #cpBpmNum{font-size:16px!important}
 body.ll-game #cpSlider{left:12px}
 /* /layout8 */
+/* ===== 六项修复 2026-12-21 ===== */
+/* TA说/你说同一模块：舞台左下常驻，不遮挡中央画面 */
+.saymod{position:absolute;left:12px;bottom:12px;z-index:8;max-width:min(58%,300px);pointer-events:none;
+  display:flex;flex-direction:column;gap:2px;padding:9px 13px 10px;border-radius:16px;
+  background:rgba(30,6,20,.46);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);
+  border:1px solid rgba(255,255,255,.10);color:#F7EFE8;text-align:left}
+.saymod:empty{display:none}
+.saymod .stage-say{position:static;opacity:1;transform:none!important;width:auto;max-width:none;
+  padding:0;background:none;text-shadow:0 1px 8px rgba(0,0,0,.55);text-align:left;display:none}
+.saymod .stage-say.show{display:block}
+.saymod .stage-say .who{display:inline;font-size:10.5px;letter-spacing:2px;color:#FFB9CC;margin-right:7px}
+.saymod .stage-say.ta .txt{display:inline;font-size:17.5px;font-weight:800;line-height:1.4}
+.saymod .stage-say.me .who{color:rgba(255,217,230,.72)}
+.saymod .stage-say.me .txt{display:inline;font-size:14.5px;font-weight:600;line-height:1.4;color:rgba(247,239,232,.92)}
+body.ll-game .saymod{left:12px;bottom:10px;max-width:calc(100% - 118px)}
+body.ll-game .saymod .stage-say.ta .txt{font-size:17.5px}
+body.ll-game .saymod .stage-say.me .txt{font-size:14px}
+.stage.live2d-mode .saymod{background:rgba(30,6,20,.52)}
+/* Live2D 舞台冲刺环绕文案（与原版同一套后台文案，只留文案+轨道，不盖人物） */
+.stage.live2d-mode .sprint-fx{display:none!important}
+.stage.live2d-mode .sprint-fx.on{display:block!important;z-index:5}
+.stage.live2d-mode .sprint-fx .sring,.stage.live2d-mode .sprint-fx .sflow,
+.stage.live2d-mode .sprint-fx .sparticle,.stage.live2d-mode .sprint-fx .sshock,
+.stage.live2d-mode .sprint-fx .srays,.stage.live2d-mode .sprint-fx .svortex,
+.stage.live2d-mode .sprint-fx .sbloom{display:none!important}
+.stage.live2d-mode .sprint-fx .scope{color:#8f1d3d;font-weight:800;font-size:15px;
+  text-shadow:0 0 10px rgba(255,248,240,.95),0 1px 3px rgba(255,248,240,.9)}
+.stage.live2d-mode .sprint-fx .sorbit{border-color:rgba(179,18,63,.35)}
+/* 输入法：只抬输入条，舞台不动 */
+body.kb-open #gChatBar{position:fixed;left:10px;right:10px;bottom:calc(var(--kb,0px) + 8px);z-index:80;
+  background:rgba(24,6,16,.88);backdrop-filter:blur(10px);border-radius:999px;padding:5px}
+body.ll-game.kb-open #gChatBar{position:fixed;left:10px;right:10px;bottom:calc(var(--kb,0px) + 8px)}
+body.kb-open #gChatBar #gChatInput{margin-right:0}
+body.ll-game{overscroll-behavior:none}
+/* 后台配置中心模块导航 */
+.cfgmod-nav{display:flex;flex-wrap:wrap;gap:7px;margin:14px 0 4px}
+.cfgmod-nav button{padding:8px 15px;border-radius:999px;border:1px solid var(--line);
+  background:rgba(255,255,255,.05);color:var(--ink);font-size:13.5px;cursor:pointer}
+.cfgmod-nav button.on{background:#F3E8DA;color:#2A0A14;font-weight:700;border-color:transparent}
+.cfgmod.hidden{display:none}
+.cfgmod>h3:first-child{margin-top:14px}
 </style>
 </head>
 <body>
@@ -1033,7 +1074,7 @@ body.ll-game #cpSlider{left:12px}
     <h3>联机匹配</h3>
     <div class="row wrap" style="margin-bottom:10px"><span class="small muted">这次我想当：</span>
       <div class="seg" id="matchRoleSeg">
-        <button data-v="any" class="on">都可以</button><button data-v="controller">说停</button><button data-v="holder">忍住</button><button data-v="four">四爱</button>
+        <button data-v="any" class="on">都可以</button><button data-v="controller">说停</button><button data-v="holder">忍住</button>
       </div>
     </div>
     <button class="btn primary big" id="matchBtn">开始匹配</button>
@@ -1226,7 +1267,21 @@ body.ll-game #cpSlider{left:12px}
       <button class="btn sm ghost" id="adminRollbackBtn">回滚</button>
     </div>
     <label class="f">备注（写入发布/草稿记录）</label><input class="input" id="adminNote" maxlength="120" placeholder="改了什么，为什么改">
-
+    <div class="cfgmod-nav" id="cfgModNav">
+      <button type="button" data-cfgmod="layout">布局</button>
+      <button type="button" data-cfgmod="stage">舞台</button>
+      <button type="button" data-cfgmod="sound">声音设置</button>
+      <button type="button" data-cfgmod="copy" class="on">文案</button>
+      <button type="button" data-cfgmod="cards">卡组</button>
+      <button type="button" data-cfgmod="other">其他设置</button>
+      <button type="button" data-cfgmod="all">全部</button>
+    </div>
+    <div class="cfgmod hidden" data-mod="layout">
+      <h3>布局</h3>
+      <div class="admin-hint">对局布局（原版 / 直播布局）在「布局设置」里切换发布。</div>
+      <div class="row wrap" style="margin-top:10px"><button class="btn sm primary" id="cfgGoLayout" type="button">去布局设置</button></div>
+    </div>
+    <div class="cfgmod" data-mod="copy">
     <h3 style="margin-top:16px">基础文案 · 全量</h3>
     <div id="adminTexts" class="admin-form-grid"></div>
 
@@ -1242,7 +1297,9 @@ body.ll-game #cpSlider{left:12px}
     <textarea class="input" id="adAnnouncements" rows="4"></textarea>
     <div class="admin-hint" style="margin-top:6px">每行一条：标题|正文。发布后显示在大厅。</div>
 
-    <h3 style="margin-top:16px">官方内容库</h3>
+    </div>
+    <div class="cfgmod hidden" data-mod="cards">
+    <h3 style="margin-top:16px">卡组 · 官方内容库</h3>
     <div class="row wrap">
       <button class="btn sm" id="adLoadOfficial">读取当前官方内容</button>
       <button class="btn sm" id="adOfficialAddCard">＋ 指令卡</button>
@@ -1263,6 +1320,8 @@ body.ll-game #cpSlider{left:12px}
     <div class="row wrap" style="margin-top:8px"><button class="btn sm" id="adOfficialSync">从文本同步到表格</button></div>
     <div class="admin-hint" style="margin-top:6px">表格支持增删改、上下排序、启停与分类筛选；停用的条目不会进入发布内容。</div>
 
+    </div>
+    <div class="cfgmod hidden" data-mod="stage">
     <h3 style="margin-top:16px">舞台设置</h3>
     <label class="f">舞台样式（发布后新进入对局/单人/旁观生效，进行中的对局不强制中断；默认为原版）</label>
     <div class="fxcards" id="adStageModeCards">
@@ -1273,12 +1332,16 @@ body.ll-game #cpSlider{left:12px}
     <div class="fxtoggles" id="adLive2dFxToggles"></div>
     <div class="admin-hint" style="margin-top:6px">未启用 Live2D 时前台不加载其人物资源，不影响原版速度。效果全关时只保留人物与基础动画。</div>
 
-    <h3 style="margin-top:16px">冲刺与舞台</h3>
-    <label class="f">冲刺文案库（与前台「冲刺专属设置」共用同一套结构：状态 / 文案 / 权重）</label>
+    </div>
+    <div class="cfgmod hidden" data-mod="copy">
+    <h3 style="margin-top:16px">文案 · 冲刺环绕文案</h3>
+    <label class="f">冲刺环绕文案库（原版舞台与 Live2D 舞台共用这一套，后台统一设置）</label>
     <div id="adSprintCopies"></div>
     <div class="admin-hint" style="margin-top:6px">效果设置保存草稿后只在后台生效；点「发布」后线上对局会在下一次配置同步时自动切换，无需刷新。点「试看效果」可立即预览。</div>
     <div class="row wrap" style="margin-top:8px"><button class="btn sm primary" id="adFxPreview">试看效果</button></div>
 
+    </div>
+    <div class="cfgmod hidden" data-mod="stage">
     <h3 style="margin-top:16px">冲刺效果</h3>
     <label class="f">冲刺效果方案（点选后自动套用该方案的效果组合，可在下方继续单独开关）</label>
     <div class="fxcards" id="adSprintFxPresets"></div>
@@ -1296,6 +1359,15 @@ body.ll-game #cpSlider{left:12px}
     <label class="f">80% 呼吸（ms）</label><input class="input" id="adEdge80" type="number" min="300" max="10000">
     <label class="f">100% 呼吸（ms）</label><input class="input" id="adEdge100" type="number" min="200" max="10000">
 
+    </div>
+    <div class="cfgmod hidden" data-mod="sound">
+    <h3 style="margin-top:16px">声音设置</h3>
+    <label class="f">节拍声音（发布后前台对局生效，冲刺/停音效保持协调）</label>
+    <div class="fxcards" id="adBeatStyleCards"></div>
+    <div class="row wrap" style="margin-top:10px"><button class="btn sm" id="adBeatPreview" type="button">试听一拍</button></div>
+    <div class="admin-hint" style="margin-top:6px">点选后保存草稿/发布到前台生效。</div>
+    </div>
+    <div class="cfgmod hidden" data-mod="other">
     <h3 style="margin-top:16px">功能开关</h3>
     <div id="adFeatureToggles"></div>
 
@@ -1318,6 +1390,7 @@ body.ll-game #cpSlider{left:12px}
     <h3 style="margin-top:16px">定时任务配置（JSON 数组）</h3>
     <textarea class="input" id="adSchedule" rows="5" spellcheck="false"></textarea>
     <div class="admin-hint" style="margin-top:6px">写入 config.schedules，例如：[{"id":"t1","startsAt":0,"endsAt":0,"enabled":true,"override":{}}]。</div>
+    </div>
   </section>
 
   <section class="card admin-sec hidden" data-admin-sec="layout" id="adSecLayout">
@@ -1542,8 +1615,7 @@ body.ll-game #cpSlider{left:12px}
         <div class="stageline" id="stageLine"><i></i></div>
         <div class="spot" id="spot1"></div><div class="spot" id="spot2"></div><div class="spot" id="spot3"></div>
         <div id="danmakuLayer"></div>
-        <div class="stage-say ta" id="sayTa"><span class="who">TA 说</span><span class="txt"></span></div>
-        <div class="stage-say me" id="sayMe"><span class="who">你说</span><span class="txt"></span></div>
+        <div class="saymod" id="sayMod"><div class="stage-say ta" id="sayTa"><span class="who">TA 说</span><span class="txt"></span></div><div class="stage-say me" id="sayMe"><span class="who">你说</span><span class="txt"></span></div></div>
         <div class="inner">
           <div class="row spread wrap">
             <span class="row" style="gap:7px"><span class="ll-avatar" id="gPeerAvatar">TA</span><span class="small" id="gPeerInfo">—</span></span>
@@ -1598,8 +1670,7 @@ body.ll-game #cpSlider{left:12px}
     <div class="stageline" id="specLine"><i></i></div>
     <div class="spot" id="sspot1"></div><div class="spot" id="sspot2"></div><div class="spot" id="sspot3"></div>
     <div id="danmakuLayerSpec" style="position:absolute;inset:0;z-index:4;overflow:hidden;pointer-events:none"></div>
-    <div class="stage-say ta" id="specSayTa"><span class="who">主控说</span><span class="txt"></span></div>
-    <div class="stage-say me" id="specSayMe"><span class="who">被控说</span><span class="txt"></span></div>
+    <div class="saymod" id="specSayMod"><div class="stage-say ta" id="specSayTa"><span class="who">主控说</span><span class="txt"></span></div><div class="stage-say me" id="specSayMe"><span class="who">被控说</span><span class="txt"></span></div></div>
     <div class="inner">
       <div class="row spread wrap">
         <span class="small" id="specRoomName">公开房间</span>
@@ -1816,7 +1887,7 @@ const sprintCfg=()=>{
   c.effects=Object.assign({},platformSprintLayers(),(S.settings.sprint||{}).effects||{});
   // platform copies are the default; the player's own library takes over only when they chose it
   const mine=S.settings.sprint||{};
-  c.copies=mine.useOwnCopies&&Array.isArray(mine.copies)&&mine.copies.some(x=>x&&x.status==="enabled"&&!x.isFallback&&x.text)?sprintCopyNormalize(mine.copies):base.copies;
+  c.copies=base.copies; /* 冲刺文案只认后台发布，前台不再自设 */
   return c;
 };
 /* ---------- 冲刺文案库（前台设置 / 后台配置中心共用的结构化编辑器） ---------- */
@@ -2022,15 +2093,22 @@ function noiseHit(dur,gain,f0,f1,type="bandpass",q=1,when=0,attack=.004){if(!S.s
   src.connect(fl);fl.connect(g);g.connect(ACMaster);src.start(t);src.stop(t+dur+.03)}
 function blip(freq=880,dur=.07,type="sine",gain=.12,when=0){tone(freq,freq,dur,type,gain,when)}
 function l2dModeOf(surface){try{return !!(surface&&L2D_SURFACES[surface]&&L2D_SURFACES[surface].mode==="live2d")}catch(e){return false}}
+const BEAT_STYLES=[["classic","经典重拍","低频重拍+拍点（原有）"],["muyu","木鱼","清脆木鱼敲击"],["drum","电子鼓","底鼓+踩镲"],["heartbeat","心跳","咚-咚双跳"],["tick","滴答","钟表滴答"],["drop","水滴","水滴落水声"]];
+function beatStyle(){const v=S.adminConfig&&S.adminConfig.sound&&S.adminConfig.sound.beatStyle;return BEAT_STYLES.some(x=>x[0]===v)?v:"classic"}
 function beatTick(ctx,surface){if(!S.settings.beatSound)return;ctx=ctx||{};beatCount++;sfxCount.beat++;
-  const accent=beatCount%4===1,prog=clamp((ctx.progress||0)/100,0,1),l2d=l2dModeOf(surface);
-  /* 低频重拍（手机扬声器也听得见）+ 高频拍点；Live2D 舞台时主站只留软重拍，
-     拍点让给 Live2D 的深插声，避免两条时钟错相位打架 */
-  tone(152,52,.17,"sine",(accent?.52:.36)*(.72+prog*.55)*(l2d?.65:1));
-  /* 中频拍点：手机扬声器低频弱，靠中频才听得清；Live2D 模式也保留（稍弱） */
-  tone(880,660,.055,"triangle",(l2d?.085:.13)*(accent?1.25:1));
-  if(!l2d)tone(1950,1450,.04,"triangle",ctx.sprint?.11:.07);
-  if(ctx.sprint)noiseHit(.08,.10,6800,4600,"highpass",.7)}
+  const accent=beatCount%4===1,prog=clamp((ctx.progress||0)/100,0,1),l2d=l2dModeOf(surface),style=beatStyle();
+  const A=accent?1.25:1,sp=ctx.sprint?1.25:1;
+  if(style==="muyu"){tone(accent?620:520,300,.09,"sine",.34*A*sp);noiseHit(.03,.10,2400,1600,"bandpass",2.5)}
+  else if(style==="drum"){tone(150,45,.16,"sine",.55*A*sp);noiseHit(.05,accent?.16:.10,8000,6000,"highpass",.7);if(accent)noiseHit(.09,.14,1800,900,"bandpass",1)}
+  else if(style==="heartbeat"){tone(66,42,.17,"sine",.62*A*sp);tone(58,40,.14,"sine",.45*A*sp,.17)}
+  else if(style==="tick"){tone(accent?2100:1700,accent?2100:1700,.035,"square",.055*A*sp);noiseHit(.02,.06,5000,4200,"highpass",1)}
+  else if(style==="drop"){tone(accent?980:820,320,.13,"sine",.26*A*sp);tone(1560,900,.06,"sine",.07*A,.015)}
+  else{
+    tone(152,52,.17,"sine",(accent?.52:.36)*(.72+prog*.55)*(l2d?.65:1));
+    tone(880,660,.055,"triangle",(l2d?.085:.13)*(accent?1.25:1));
+    if(!l2d)tone(1950,1450,.04,"triangle",ctx.sprint?.11:.07);
+  }
+  if(ctx.sprint&&style!=="drum")noiseHit(.08,.10,6800,4600,"highpass",.7)}
 function tipBlip(){if(S.settings.tipSound){tone(740,740,.1,"sine",.2);tone(1180,1180,.12,"sine",.16,.08)}}
 function heartbeat(){if(!S.settings.heartbeat)return;
   tone(66,42,.19,"sine",.68);tone(190,95,.07,"sine",.20);
@@ -2068,7 +2146,7 @@ function sfxWatch(key,st){const p=sfxPrev[key];const now=performance.now();
   }
   if(st._hb===undefined)st._hb=p?p._hb:0;
   sfxPrev[key]=st}
-window.__sfx={state:()=>AC?AC.state:"none",ctx:()=>AC,beatTick,l2dSfx,unlock:sfxUnlock,count:()=>Object.assign({},sfxCount),settings:()=>({soundOn:S.settings.soundOn,beatSound:S.settings.beatSound,tipSound:S.settings.tipSound,heartbeat:S.settings.heartbeat})};
+window.__sfx={state:()=>AC?AC.state:"none",ctx:()=>AC,beatTick,l2dSfx,unlock:sfxUnlock,count:()=>Object.assign({},sfxCount),settings:()=>({soundOn:S.settings.soundOn,beatSound:S.settings.beatSound,tipSound:S.settings.tipSound,heartbeat:S.settings.heartbeat}),beatStyle,BEAT_STYLES};
 function speak(text){if(!S.settings.tts||!("speechSynthesis" in window))return;try{const u=new SpeechSynthesisUtterance(text);u.lang="zh-CN";u.rate=1.02;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 function vibrate(p){if(S.settings.vibrate&&navigator.vibrate)try{navigator.vibrate(p)}catch(e){}}
 
@@ -2537,6 +2615,18 @@ function admStageRender(){
   const host=$("#adLive2dFxToggles");if(!host)return;
   host.innerHTML=ADM_L2D_FX_DEFS.map(([k,l,d])=>`<label class="chip ${ADM_STAGE.live2d[k]?"on":""}"><input type="checkbox" data-l2dfx="${k}" ${ADM_STAGE.live2d[k]?"checked":""}> ${esc(l)}<span class="fxdesc">${esc(d)}</span></label>`).join("");
 }
+const ADM_SOUND={beatStyle:"classic"};
+function admSoundLoad(cfg){const v=cfg&&cfg.sound&&cfg.sound.beatStyle;ADM_SOUND.beatStyle=BEAT_STYLES.some(x=>x[0]===v)?v:"classic";admSoundRender()}
+function admSoundRender(){const host=$("#adBeatStyleCards");if(!host)return;
+  host.innerHTML=BEAT_STYLES.map(([id,name,desc])=>`<button type="button" class="fxcard ${ADM_SOUND.beatStyle===id?"on":""}" data-beatstyle="${id}"><b>${name}</b><span>${desc}</span></button>`).join("")}
+function bindSoundManager(){const host=$("#adBeatStyleCards");if(!host)return;
+  host.addEventListener("click",e=>{const b=e.target.closest("[data-beatstyle]");if(!b)return;ADM_SOUND.beatStyle=b.dataset.beatstyle;admSoundRender()});
+  const pv=$("#adBeatPreview");if(pv)pv.onclick=()=>{const old=S.adminConfig;S.adminConfig=Object.assign({},old,{sound:{beatStyle:ADM_SOUND.beatStyle}});sfxUnlock();beatCount=0;beatTick({progress:50,sprint:false});setTimeout(()=>beatTick({progress:50,sprint:false}),420);S.adminConfig=old};
+  const nav=$("#cfgModNav");if(nav)nav.addEventListener("click",e=>{const b=e.target.closest("[data-cfgmod]");if(!b)return;
+    $$("#cfgModNav [data-cfgmod]").forEach(x=>x.classList.toggle("on",x===b));
+    $$("#adSecConfig .cfgmod").forEach(m=>m.classList.toggle("hidden",b.dataset.cfgmod!=="all"&&m.dataset.mod!==b.dataset.cfgmod))});
+  const go=$("#cfgGoLayout");if(go)go.onclick=()=>{const t=$('#adminTabs [data-tab="layout"]');if(t)t.click()};
+}
 function admStageCollect(){
   return {mode:ADM_STAGE.mode,live2d:Object.assign({},ADM_STAGE.live2d)};
 }
@@ -2774,6 +2864,7 @@ function renderAdmin(){
   admSprintLoad(sp.copies||SPRINT_DEFAULT.copies);
   admFxLoad(cfg);
   admStageLoad(cfg);
+  admSoundLoad(cfg);
   admLayoutLoad(cfg);
   const sel=$("#adStageStyle");
   if(sel&&!sel.options.length)sel.innerHTML=STAGE_STYLE_DEFS.map(d=>`<option value="${esc(d.id)}">${esc(d.id)} · ${esc(d.name)} · ${esc(d.mood)}</option>`).join("");
@@ -2813,6 +2904,7 @@ function collectAdminConfig(){
   cfg.style={styleId:$("#adStageStyle").value,mode:$("#adStageMode").value};
   cfg.stageFx=JSON.parse(JSON.stringify(FX.stage));
   cfg.stage=admStageCollect();
+  cfg.sound={beatStyle:ADM_SOUND.beatStyle};
   cfg.layout=ADM_LAYOUT.mode;
   cfg.edge=Object.assign({},base.edge||{},{width:+$("#adEdgeWidth").value||8,breath80:+$("#adEdge80").value||2400,breath100:+$("#adEdge100").value||900,enter80:80,exit80:76,enter100:100,exit100:96});
   cfg.features=Object.assign({},base.features||{});
@@ -3798,9 +3890,9 @@ function renderWaiting(){
   const R=S.room;if(!R)return;
   $("#wCode").textContent=R.code||"——————";
   const me=myMember(),peer=peerMember();
-  $("#wSeatMe").innerHTML=me?`<div class="avatar">${esc((S.me.nickname||"?")[0])}</div><div class="grow"><b>${esc(S.me.nickname)}</b> <span class="muted small">${esc(S.me.displayNo||"")}</span><div class="small muted">${S.me.titleName||""} · 角色：${me.role==="controller"?"说停":"忍住"} · ${me.ready?"已准备":"已就座"}</div></div>`:"";
+  $("#wSeatMe").innerHTML=me?`<div class="avatar">${esc((S.me.nickname||"?")[0])}</div><div class="grow"><b>${esc(S.me.nickname)}</b> <span class="muted small">${esc(S.me.displayNo||"")}</span><div class="small muted">${S.me.titleName||""} · 角色：${me.role==="controller"?"说停":me.role==="holder"?"忍住":"待定（对方进来后定）"} · ${me.ready?"已准备":"已就座"}</div></div>`:"";
   const ps=$("#wSeatPeer");
-  if(peer){ps.classList.remove("empty");ps.innerHTML=`<div class="avatar">${esc((peer.nickname||"?")[0])}</div><div class="grow"><b>${esc(peer.nickname||"TA")}</b> <span class="muted small">${esc(peer.displayNo||"")}</span><div class="small muted">${esc(peer.titleName||"")} · 角色：${peer.role==="controller"?"说停":"忍住"} · ${peer.ready?"TA 准备好了":"TA 还在看"}</div></div>`}
+  if(peer){ps.classList.remove("empty");ps.innerHTML=`<div class="avatar">${esc((peer.nickname||"?")[0])}</div><div class="grow"><b>${esc(peer.nickname||"TA")}</b> <span class="muted small">${esc(peer.displayNo||"")}</span><div class="small muted">${esc(peer.titleName||"")} · 角色：${peer.role==="controller"?"说停":peer.role==="holder"?"忍住":"待定"} · ${peer.ready?"TA 准备好了":"TA 还在看"}</div></div>`}
   else{ps.classList.add("empty");ps.innerHTML="等 TA 进来"}
   const dr=R.durationRange||{min:10,max:30};
   $("#wDuration").innerHTML=`双方可接受范围交集：<b>${dr.min}–${dr.max} 分钟</b><br>每局时长：<b>${Math.round((R.plannedSeconds||600)/60)} 分钟</b>${R.durationAdjusted?`<br><span style="color:#ffd7e4">时长已调整为 ${Math.round(R.plannedSeconds/60)} 分钟</span>`:""}`;
@@ -4564,16 +4656,7 @@ function openSprintSettings(){
   <div class="setrow"><span>抽取方式</span><select class="input" id="spRandom" style="width:110px"><option value="weighted" ${c.randomMode==="weighted"?"selected":""}>加权</option><option value="uniform" ${c.randomMode==="uniform"?"selected":""}>均匀</option></select></div>
   <h3 style="margin-top:14px">专属光效</h3>
   ${[["rings","节拍光环（3 道同心）"],["flow","斜向光流（2 拍循环）"],["particles","径向粒子"],["orbit","文案椭圆轨道"],["copy","文案环绕轮播"]].map(([k,l])=>`<div class="setrow"><span>${l}</span><span class="switch"><input type="checkbox" data-speffect="${k}" ${c.effects[k]?"checked":""}><i></i></span></div>`).join("")}
-  <h3 style="margin-top:14px">冲刺文案库</h3>
-  <div class="setrow"><span id="spOwnLabel">用我的文案库${own?"":"（当前跟随平台文案）"}</span><span class="switch"><input type="checkbox" id="spOwn" ${own?"checked":""}><i></i></span></div>
-  <div id="spCopies">${SPRINT_COPY_EDITOR_HTML}</div>${document.body.classList.contains("ll-game")?'<button class="btn primary big" id="spSave" style="margin-top:14px">保存冲刺设置</button>':""}`,()=>{
-    let editor=null;
-    const mount=list=>{editor=mountSprintCopyEditor($("#spCopies"),list)};
-    mount(own?c.copies:pubCopies);
-    $("#spOwn").onchange=e=>{own=e.target.checked;
-      $("#spOwnLabel").textContent="用我的文案库"+(own?"":"（当前跟随平台文案）");
-      const saved=S.settings.sprint&&S.settings.sprint.copies;
-      editor.set(own?(Array.isArray(saved)&&saved.length?saved:editor.get()):pubCopies)};
+  <div class="small muted" style="margin-top:12px">冲刺环绕文案由平台统一设置。</div><button class="btn primary big" id="spSave" style="margin-top:14px">保存冲刺设置</button>`,()=>{
     const collect=()=>{
       c.durationSec=clamp(+$("#spDefDur").value,c.minSec,c.maxSec);
       c.stepSec=+$("#spStep").value;
@@ -4582,11 +4665,11 @@ function openSprintSettings(){
       $$("#modalBox [data-speffect]").forEach(i=>{c.effects[i.dataset.speffect]=i.checked});
     };
     const spSaveBtn=$("#spSave");if(spSaveBtn)spSaveBtn.onclick=async()=>{
-      collect();const err=await editor.validate();if(err)return toast(err);
+      collect();
       S.settings.sprint=Object.assign({},S.settings.sprint||{},{
         durationSec:c.durationSec,stepSec:c.stepSec,dwellBeats:c.dwellBeats,randomMode:c.randomMode,effects:Object.assign({},c.effects),
-        useOwnCopies:own,copies:own?editor.get():undefined});
-      saveSettings();closeModal();toast(own?"冲刺设置已保存，冲刺时用你的文案库":"冲刺设置已保存，冲刺时跟随平台文案");
+        useOwnCopies:false,copies:undefined});
+      saveSettings();closeModal();toast("冲刺设置已保存");
     };
   });
 }
@@ -4792,6 +4875,20 @@ function openQuickPanel(){
   $$("#modalBox [data-q]").forEach(b=>b.onclick=async()=>{b.disabled=true;await roomAction("chat.quick",{text:b.dataset.q});b.disabled=false});
   });
 }
+
+/* 输入法弹起：visualViewport 算键盘高度，只抬聊天输入条，舞台/页面不动 */
+(function(){
+  const vv=window.visualViewport;if(!vv)return;
+  const upd=()=>{
+    const kb=Math.max(0,Math.round(window.innerHeight-vv.height-vv.offsetTop));
+    document.documentElement.style.setProperty("--kb",kb+"px");
+    document.body.classList.toggle("kb-open",kb>80);
+    if(kb>80&&document.body.classList.contains("ll-game"))window.scrollTo(0,0);
+  };
+  vv.addEventListener("resize",upd);vv.addEventListener("scroll",upd);
+  document.addEventListener("focusin",e=>{if(e.target&&e.target.id==="gChatInput")setTimeout(upd,60)});
+  document.addEventListener("focusout",e=>{if(e.target&&e.target.id==="gChatInput")setTimeout(upd,60)});
+})();
 /* 舞台「你说 / TA 说」：按发送者路由，自己发的小字靠边，对方发的大字居中。
    旁观端没有「你」，按角色标主控说/被控说，主控内容大、被控内容小。 */
 function stageSay(body,ev,p){
@@ -4810,8 +4907,7 @@ function stageSay(body,ev,p){
   const live=spec?S.specGame:S.game;
   el.classList.toggle("sprint",!!(live&&live.sprint&&live.sprint.active));
   el.classList.remove("show");void el.offsetWidth;el.classList.add("show");
-  clearTimeout(el._sayT);
-  el._sayT=setTimeout(()=>el.classList.remove("show"),big?6000:3000);
+  /* 常驻：只被自己这一侧的新内容替换，不自动消失、不互相顶掉 */
   if(big)tipBlip();else tone(660,660,.07,"sine",.07);
   return {mine,big,label};
 }
@@ -5303,7 +5399,7 @@ function bindLayoutManager(){
   const sd=$("#adLayoutSaveDraft");if(sd)sd.onclick=()=>adminSave(false);
   const pb=$("#adLayoutPublish");if(pb)pb.onclick=async()=>{const ok=await confirmBox("发布布局","发布后新进入的对局/旁观/单人按所选布局显示，正在进行的对局不打断。确定发布吗？","确定发布","再改改");if(ok)await adminSave(true)};
 }
-bindAdminSecret();bindOfficialEditor();bindFxManager();bindStageManager();bindLayoutManager();boot();
+bindAdminSecret();bindOfficialEditor();bindFxManager();bindStageManager();bindSoundManager();bindLayoutManager();boot();
 </script>
 </body>
 </html>
