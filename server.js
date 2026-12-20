@@ -2549,7 +2549,8 @@ function brief(obj) {
 function collectTexts(obj, out) {
   if (!out) out = [];
   if (!obj || typeof obj !== 'object') return out;
-  const skipKeys = { sensitive: 1, rules: 1, titles: 1, id: 1, styleId: 1, mode: 1,
+  /* sprint: 管理员冲刺环绕文案豁免敏感词过滤（成人站，管理员明确配置的羞辱短语） */
+  const skipKeys = { sensitive: 1, rules: 1, titles: 1, id: 1, styleId: 1, mode: 1, sprint: 1,
     status: 1, type: 1, zone: 1, category: 1, opennessReq: 1, publishedAt: 1,
     startsAt: 1, endsAt: 1, weight: 1, level: 1, exp: 1, version: 1,
     publishedVersion: 1, createdAt: 1, updatedAt: 1, durationMs: 1, sortOrder: 1 };
