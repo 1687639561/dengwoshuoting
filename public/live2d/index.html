@@ -122,7 +122,7 @@
     <!-- 假阳具：内联 SVG 矢量（扁平动漫赛璐璐风），在 canvas 之上、穴口覆盖层之下；
          尖端插进体内 40px（藏在覆盖层后），杆身随插入大幅缩短（scaleY 1→0.44/0.30），
          底座随之上抬；插入锚点固定在穴口中心 (503, 720+hipsTy)，跟随臀部 scale/平移；
-         v8：默认已插入，静止尖端 y=690（穴口中心上方约 30px）；自动演示 e 振幅 [0.35, 1]，全程不拔出 -->
+         v8：默认已插入静止，静止尖端 y=690（穴口中心上方约 30px），全程不拔出 -->
     <!-- 女上远侧层：骨盆倾斜、穴口朝下；远侧/上侧唇瓣与入口椭圆在杆身之后，
          近侧/下侧唇瓣在下方 labia 层、压住杆身正面，形成空间包裹而非平面贴片 -->
     <svg id="cowgirlFarLip" class="cowgirlFarLip" viewBox="0 0 220 110" aria-hidden="true" style="display:none">
@@ -409,9 +409,8 @@
   </div>
 
   <div class="controls">
-    <button id="btnPlay" class="primary">⏸ 暂停</button>
+    <button id="btnPlay" class="primary">▶ 播放</button>
     <button id="btnSprint">冲刺</button>
-    <button id="btnAuto">自动演示</button>
     <button id="btnFx" class="on">特效开</button>
     <button id="btnSound" class="on">声音开</button>
     <button id="btnPoseSupine" class="on">仰卧近景</button>
@@ -425,7 +424,7 @@
 
   <div class="status" id="status">POV · 60 BPM · 深度 0.60</div>
   <div class="arousal"><i id="arousalFill"></i></div>
-  <div class="note">五姿势（仰卧近景 / 仰卧全身 / 女上 / 女上二 / 女上三，切换器在上方）：女上二/女上三与女上同一单层网格做法与短桩几何（抠绿、去白床、保留观者胸口，假阳具固定、她下蹲骑乘，只露穴口下方短桩、底座在双手之间）；：女上是同一张单层网格做法（Perchance 图抠绿、去床、保留观者胸口给双手支撑），假阳具固定不动、她下蹲骑乘=深插、抬起=抽出（深度全靠她的身体沿杆身上下），脚掌与指尖用静态权重钉住，无穴口盖片；女上按标注图绘制：阳具大部分在她体内（体内段完全被身体遮住、不画在腹部上），只露出穴口下方一小截短桩（静止约 54px、杆身宽约 42px），圆润椭圆底座在双手之间、观者腹部上；她下蹲时短桩更短（最深约 10px），远侧唇瓣在杆身后、近侧唇瓣压住杆身正面，静止尖端在穴口内约 75px、下蹲最深约 119px。仰卧按标注图绘制：红色体内段伸到脐下、完全被身体遮住不画在腹部上，只露出穴口下方一小截杆身和胯部下方宽扁的底座椭圆（近景底座约 204px 宽、静止露出约 50px；全身按人物比例缩小、静止露出约 42px）；抽插时整根假阳具沿轴线大幅移动且抽/插不对称：深插底座贴近胯部、露出最短（近景约 15px、全身约 7px），抽出时穴外杆身大幅变长（近景约 165px、全身约 137px）、底座明显远离胯部，尖端仍在穴内不拔出；默认静止在偏深插一侧；近景静止尖端在穴口内约 220px、全身约 145px，入口在阴道裂口（全身在肛门点上方），唇瓣正面包裹杆身。v7 单层网格（不切割）：整张原图一张贴图、一张 32×32 致密网格，10 根骨骼线性蒙皮驱动（臀部/躯干上/下段/头/大腿/小腿/脚掌，同一条髋→膝→踝 FK 链），权重在关节处平滑过渡——膝盖弯曲是网格连续弯折，不再是两片铰接，所以构造上没有裂缝；脸部本来就是一整片、只绕颈轴转，v7 把脸的做法推广到全身。胸部是局部 FFD 凸包摆链（左右独立、带弹簧滞后），臀部压扁、呼吸、眼挤、嘴张、穴口张开都是局部 FFD 位移场。假阳具为矢量图层（渐变肤色杆身、圆润龟头带冠状沟、高光与底座），在人物之上、穴口覆盖层（皮肤贴片）在假阳具之上、杆身从裂口穿入——尖端锚定穴口、插进体内 40px（藏在覆盖层后），随插入大幅缩短（scaleY 1→0.44/0.30，底座上抬、露在外面的杆身明显变短），穴口两侧唇瓣前层压边张开；v8 默认已插入（静止尖端在穴口内约 30px），自动演示全程不拔出（e 振幅 0.35–1）；顶到最深触发舞台微震 + 接触点脉冲 + 臀部压扁回弹；呼吸、脸红、高兴奋全身细颤、高潮痉挛 + 腿抖、余韵放缓都在。按住舞台直接上下拖动抽插（松开暂停），速度/深度滑杆和按钮照常用。无男方模型，无床层，舞台渐变即床面。</div>
+  <div class="note">五姿势（仰卧近景 / 仰卧全身 / 女上 / 女上二 / 女上三，切换器在上方）：女上二/女上三与女上同一单层网格做法与短桩几何（抠绿、去白床、保留观者胸口，假阳具固定、她下蹲骑乘，只露穴口下方短桩、底座在双手之间）；：女上是同一张单层网格做法（Perchance 图抠绿、去床、保留观者胸口给双手支撑），假阳具固定不动、她下蹲骑乘=深插、抬起=抽出（深度全靠她的身体沿杆身上下），脚掌与指尖用静态权重钉住，无穴口盖片；女上按标注图绘制：阳具大部分在她体内（体内段完全被身体遮住、不画在腹部上），只露出穴口下方一小截短桩（静止约 54px、杆身宽约 42px），圆润椭圆底座在双手之间、观者腹部上；她下蹲时短桩更短（最深约 10px），远侧唇瓣在杆身后、近侧唇瓣压住杆身正面，静止尖端在穴口内约 75px、下蹲最深约 119px。仰卧按标注图绘制：红色体内段伸到脐下、完全被身体遮住不画在腹部上，只露出穴口下方一小截杆身和胯部下方宽扁的底座椭圆（近景底座约 204px 宽、静止露出约 50px；全身按人物比例缩小、静止露出约 42px）；抽插时整根假阳具沿轴线大幅移动且抽/插不对称：深插底座贴近胯部、露出最短（近景约 15px、全身约 7px），抽出时穴外杆身大幅变长（近景约 165px、全身约 137px）、底座明显远离胯部，尖端仍在穴内不拔出；默认静止在偏深插一侧；近景静止尖端在穴口内约 220px、全身约 145px，入口在阴道裂口（全身在肛门点上方），唇瓣正面包裹杆身。v7 单层网格（不切割）：整张原图一张贴图、一张 32×32 致密网格，10 根骨骼线性蒙皮驱动（臀部/躯干上/下段/头/大腿/小腿/脚掌，同一条髋→膝→踝 FK 链），权重在关节处平滑过渡——膝盖弯曲是网格连续弯折，不再是两片铰接，所以构造上没有裂缝；脸部本来就是一整片、只绕颈轴转，v7 把脸的做法推广到全身。胸部是局部 FFD 凸包摆链（左右独立、带弹簧滞后），臀部压扁、呼吸、眼挤、嘴张、穴口张开都是局部 FFD 位移场。假阳具为矢量图层（渐变肤色杆身、圆润龟头带冠状沟、高光与底座），在人物之上、穴口覆盖层（皮肤贴片）在假阳具之上、杆身从裂口穿入——尖端锚定穴口、插进体内 40px（藏在覆盖层后），随插入大幅缩短（scaleY 1→0.44/0.30，底座上抬、露在外面的杆身明显变短），穴口两侧唇瓣前层压边张开；v8 默认已插入静止（静止尖端在穴口内约 30px），抽插全程不拔出；顶到最深触发舞台微震 + 接触点脉冲 + 臀部压扁回弹；呼吸、脸红、高兴奋全身细颤、高潮痉挛 + 腿抖、余韵放缓都在。按住舞台直接上下拖动抽插（松开暂停），速度/深度滑杆和按钮照常用。无男方模型，无床层，舞台渐变即床面。</div>
 </div>
 
 <script>
@@ -687,7 +686,6 @@ var loadBar = document.getElementById('loadBar');
 var btnRetry = document.getElementById('btnRetry');
 var btnPlay = document.getElementById('btnPlay');
 var btnSprint = document.getElementById('btnSprint');
-var btnAuto = document.getElementById('btnAuto');
 var bpmInput = document.getElementById('bpm');
 var depthInput = document.getElementById('depth');
 var bpmVal = document.getElementById('bpmVal');
@@ -1957,7 +1955,7 @@ resize();
 
 /* ================= state & physics ================= */
 var state = {
-  playing: true, bpm: 60, depth: 0.6, sprint: false, auto: false,
+  playing: false, bpm: 60, depth: 0.6, sprint: false, /* 默认静止已插入；父页 embed 发 stopped:false 或手动播放才动 */
   arousal: 0, climax: false, climaxT: 0, cool: 0
 };
 /* manual drag state (v6 object shape — the harness drives it directly) */
@@ -2282,13 +2280,6 @@ function tick(ts) {
   lastTs = ts;
   var now = performance.now();
   var bpm = state.sprint ? 240 : state.bpm;
-  if (state.auto && !state.sprint && !manual.active && !window.__L2D_EXT) {
-    var t = (ts / 1000) % 20;
-    state.bpm = Math.round(60 + 35 * t / 20);
-    bpmInput.value = state.bpm;
-    bpmVal.textContent = state.bpm + ' BPM';
-    bpm = state.bpm;
-  }
   if (state.cool > 0) { state.cool -= dt; bpm = bpm * 0.35; state.arousal = Math.max(18, state.arousal - dt * 14); }
   breathPh = (breathPh + dt * (14 + state.arousal * 0.24) / 60) % 1;
   /* hip acceleration (from the hips driver) feeds the breast pendulums */
@@ -2334,12 +2325,7 @@ function tick(ts) {
   } else if (state.playing) {
     phase = (phase + dt * bpm / 60) % 1;
     var e2 = ease(phase);
-    /* v8 自动演示不拔出：e 振幅限制在 [0.35, 1]——最浅处尖端仍在穴口内
-       30px 以上（静止尖端已在穴口内约 30px），抽插动作仍可见（臀部起伏 +
-       杆身缩短 + 穴口张合），但全程不退出。手动拖动不受此限（仍 0-1）。 */
-    /* supine auto-demo cycles the FULL stroke (pull-out long exposed <->
-       deep pressed) — tip still inside at e=0; cowgirl keeps its floor. */
-    if (state.auto && !P.dildo.supinePose) e2 = 0.35 + 0.65 * e2;
+    /* 全行程抽插（抽出露长杆 <-> 深插贴近），e=0 时尖端仍在穴内不拔出。 */
     var eVel2 = dt > 0 ? (e2 - ePrev) / dt : 0;
     /* fire on the e peak (eVel + -> -). Use ePrev (the peak value from the
        previous tick) for the threshold, NOT e2: at a coarse tick rate e2 can
@@ -2385,10 +2371,6 @@ btnSprint.addEventListener('click', function () {
   state.sprint = !state.sprint;
   sfxEmit(state.sprint ? 'sprintOn' : 'sprintOff', 1);
   btnSprint.classList.toggle('on', state.sprint);
-});
-btnAuto.addEventListener('click', function () {
-  state.auto = !state.auto;
-  btnAuto.classList.toggle('on', state.auto);
 });
 
 /* ================= pose switcher (extensible: add a POSES entry + a button) ================= */
@@ -2551,10 +2533,6 @@ window.__live2d = {
         state.climax = true; state.climaxT = 0; fireImpact(1.6);
       }
       if (ext.progress < 90) ext.climaxArmed = true;
-    }
-    if (typeof m.auto === 'boolean') {
-      state.auto = m.auto;
-      btnAuto.classList.toggle('on', state.auto);
     }
   }
   window.addEventListener('message', function (ev) {
