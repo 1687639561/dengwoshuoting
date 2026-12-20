@@ -1767,17 +1767,17 @@ const SPRINT_DEFAULT={
   effects:{rings:true,flow:true,particles:true,orbit:true,copy:true},
   copies:[
     {id:"fallback",text:"冲刺中 · 保持住",weight:1,status:"enabled",isFallback:true},
-    {id:"s1",text:"废物",weight:5,status:"enabled",isFallback:false},
-    {id:"s2",text:"贱狗",weight:5,status:"enabled",isFallback:false},
-    {id:"s3",text:"求我",weight:4,status:"enabled",isFallback:false},
-    {id:"s4",text:"忍着",weight:4,status:"enabled",isFallback:false},
-    {id:"s5",text:"不许去",weight:4,status:"enabled",isFallback:false},
-    {id:"s6",text:"不许射",weight:4,status:"enabled",isFallback:false},
+    {id:"s1",text:"废物母狗",weight:5,status:"enabled",isFallback:false},
+    {id:"s2",text:"骚母狗",weight:5,status:"enabled",isFallback:false},
+    {id:"s3",text:"贱母狗",weight:4,status:"enabled",isFallback:false},
+    {id:"s4",text:"求主人",weight:4,status:"enabled",isFallback:false},
+    {id:"s5",text:"忍着",weight:4,status:"enabled",isFallback:false},
+    {id:"s6",text:"不许去",weight:4,status:"enabled",isFallback:false},
     {id:"s7",text:"谢谢主人",weight:3,status:"enabled",isFallback:false},
-    {id:"s8",text:"不许停",weight:3,status:"enabled",isFallback:false},
-    {id:"s9",text:"听话",weight:3,status:"enabled",isFallback:false},
-    {id:"s10",text:"跪好",weight:3,status:"enabled",isFallback:false},
-    {id:"s11",text:"小狗",weight:3,status:"enabled",isFallback:false},
+    {id:"s8",text:"夹紧",weight:3,status:"enabled",isFallback:false},
+    {id:"s9",text:"扭腰",weight:3,status:"enabled",isFallback:false},
+    {id:"s10",text:"小骚货",weight:3,status:"enabled",isFallback:false},
+    {id:"s11",text:"母狗听话",weight:3,status:"enabled",isFallback:false},
     {id:"s12",text:"主人看着呢",weight:3,status:"enabled",isFallback:false},
   ],
 };
@@ -1809,9 +1809,9 @@ const sprintCfg=()=>{
   base.effects=Object.assign({},SPRINT_DEFAULT.effects,(pub&&pub.effects)||{});
   if(!Array.isArray(base.copies)||!base.copies.length)base.copies=SPRINT_DEFAULT.copies.map(x=>Object.assign({},x));
   /* 旧默认冲刺文案迁移：后台已发布旧五句时换新羞辱短语（用户自改过的不动） */
-  const OLD_SPRINT=["跟上这个拍子","就差一点，稳住","再跟两拍","别停，我在数","听我的节奏"];
+  const OLD_SPRINT=["跟上这个拍子","就差一点，稳住","再跟两拍","别停，我在数","听我的节奏","废物","贱狗","求我","不许射","不许停","听话","跪好","小狗","忍着","不许去","谢谢主人","主人看着呢"];
   const nonFb=base.copies.filter(x=>x&&!x.isFallback&&x.text);
-  if(nonFb.length&&nonFb.every(x=>OLD_SPRINT.includes(x.text)))base.copies=SPRINT_DEFAULT.copies.map(x=>Object.assign({},x));
+  if(nonFb.length&&nonFb.every(x=>OLD_SPRINT.includes(x.text))&&nonFb.some(x=>!SPRINT_DEFAULT.copies.some(y=>y.text===x.text)))base.copies=SPRINT_DEFAULT.copies.map(x=>Object.assign({},x));
   const c=Object.assign({},base,S.settings.sprint||{});
   c.effects=Object.assign({},platformSprintLayers(),(S.settings.sprint||{}).effects||{});
   // platform copies are the default; the player's own library takes over only when they chose it
@@ -1844,7 +1844,7 @@ function sprintPickSequence(copies,mode,seed,count){
  * Mount the copy editor into `root` (root must contain [data-spcopy-rows], [data-spcopy-se], [data-spcopy-add]).
  * Data shape everywhere: {id,text,weight,status,isFallback}.
  */
-function mountSprintCopyEditor(root,copies,onChange){
+function mountSprintCopyEditor(root,copies,onChange,opts){
   const st={list:sprintCopyNormalize(copies)};
   const seq=()=>sprintPickSequence(st.list,"weighted",7,12);
   function draw(){
@@ -1889,8 +1889,13 @@ function mountSprintCopyEditor(root,copies,onChange){
         if(x.isFallback)continue;
         const t=x.text.trim();if(!t)return "有一条文案还是空的";
         if(seen.has(t))return `文案「${t}」重复了`;seen.add(t);
-        const j=await api("/api/content/check",{method:"POST",body:{text:t}});
-        if(!j.ok||j.data.filtered)return `文案「${t}」包含不合适内容`;
+        /* 管理员冲刺文案豁免游客敏感词校验（成人站，管理员明确配置）；
+           个人文案仍校验，但接口失败（身份失效/网络）不能误报成不合适内容 */
+        if(!(opts&&opts.admin)){
+          const j=await api("/api/content/check",{method:"POST",body:{text:t}});
+          if(!j.ok)return `文案校验没完成：${(j.error&&j.error.message)||"请刷新后重试"}`;
+          if(j.data.filtered)return `文案「${t}」包含不合适内容`;
+        }
       }
       return st.list.some(x=>!x.isFallback&&x.status==="enabled")?"":"至少启用一条文案";
     },
@@ -2555,7 +2560,7 @@ function bindFxManager(){
 }
 function admSprintLoad(copies){
   const host=$("#adSprintCopies");if(!host)return;
-  if(!ADM_SPRINT.editor){host.innerHTML=SPRINT_COPY_EDITOR_HTML;ADM_SPRINT.editor=mountSprintCopyEditor(host,copies)}
+  if(!ADM_SPRINT.editor){host.innerHTML=SPRINT_COPY_EDITOR_HTML;ADM_SPRINT.editor=mountSprintCopyEditor(host,copies,null,{admin:true})}
   else ADM_SPRINT.editor.set(copies);
 }
 function admSprintCopies(){return ADM_SPRINT.editor?ADM_SPRINT.editor.get():[]}
