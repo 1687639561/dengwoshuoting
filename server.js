@@ -1322,7 +1322,7 @@ actions['reply.send'] = (ctx) => {
   if (b.customText != null) {
     const text = String(b.customText).trim();
     if (!text || text.length > 48 || filtered(text)) throw { code: 'CONTENT_FILTERED' };
-    card = { id: null, category: ['回应', '求饶', '表态'].includes(b.category) ? b.category : '回应', body: text };
+    card = { id: null, category: ['回应', '求饶', '表态', '撒个娇', '状态', '继续', '慢一点', '停', '随时'].includes(b.category) ? b.category : '撒个娇', body: text };
     source = 'created';
   } else {
     const pool = senderPool(ctx, 'reply');
@@ -2024,11 +2024,12 @@ function effectiveInUseDecks(guestId, type, zone) {
   for (const rel of db.userDecks) {
     if (rel.userId !== guestId || rel.relation !== 'in_use') continue;
     const deck = db.decks.find((d) => d.id === rel.deckId && d.type === type);
-    if (!deckUsable(deck) || !deckAccessible(deck, guestId) || deck.ownerId === 'official') continue;
+    if (!deckUsable(deck) || !deckAccessible(deck, guestId)) continue;
+    if (deck.ownerId === 'official' && !deck.presetDeck) continue;
     if (type === 'line' && rel.zone !== zone) continue;
     own.push({ deck, source: rel.source });
   }
-  const official = db.decks.filter((d) => d.ownerId === 'official' && d.type === type && deckUsable(d));
+  const official = db.decks.filter((d) => d.ownerId === 'official' && !d.presetDeck && d.type === type && deckUsable(d));
   // cards: official cards follow the user's own deck unless every in-use deck opts out;
   // lines: the official set is the default for any zone without a set of the user's own.
   const follow = (type === 'card' || type === 'reply') ? (!own.length || own.some((o) => o.deck.alsoOfficial !== false)) : !own.length;
@@ -2048,17 +2049,17 @@ function deckView(deck, viewerId) {
   return {
     id: deck.id, type: deck.type, ownerId: deck.ownerId,
     ownerNickname: official ? '官方' : owner ? owner.nickname : '',
-    authorName: official ? '官方' : deck.signature || (mine && owner ? owner.nickname : (mine ? '' : '匿名玩家')),
-    isMine: mine, isOfficial: official,
+    authorName: official ? (deck.signature || '官方') : deck.signature || (mine && owner ? owner.nickname : (mine ? '' : '匿名玩家')),
+    isMine: mine, isOfficial: official, isPreset: !!deck.presetDeck,
     name: deck.name, tags: deck.tags, signature: deck.signature,
     shareCode: deck.ownerId === viewerId || deck.status === 'published' ? deck.shareCode : null,
     status: deck.status, reviewStatus: deck.reviewStatus || 'approved', likeCount: deck.likeCount, importCount: deck.importCount,
     itemCount: deck.items.length, categoryCounts,
     usable: deckUsable(deck) && deckAccessible(deck, viewerId),
     alsoOfficial: (deck.type === 'card' || deck.type === 'reply') && deck.alsoOfficial !== false,
-    relation: inUseZones.length ? 'in_use' : rels.length ? 'collected' : null,
+    relation: rels.some((r) => r.relation === 'in_use') ? 'in_use' : rels.length ? 'collected' : null,
     source: rels.length ? rels[0].source : null,
-    inUse: inUseZones.length > 0, inUseZones,
+    inUse: rels.some((r) => r.relation === 'in_use'), inUseZones,
     liked: deck.likedBy.includes(viewerId),
     createdAt: deck.createdAt, updatedAt: deck.updatedAt,
   };
@@ -2100,7 +2101,7 @@ async function handleDeckSave(req, res, guest) {
   const type = ['line', 'reply'].includes(body.type) ? body.type : 'card';
   const items = Array.isArray(body.items) ? body.items : [];
   if (items.length > 30) return fail(res, 'DECK_TOO_LARGE', '每套最多 30 条。');
-  const OPENNESS = ['不用', '凶一点的话', '羞耻任务', '一点点疼', '会震动的玩具', '可以放进去的玩具', '吸的玩具'];
+  const OPENNESS = ['不用', '凶一点的话', '羞耻任务', '一点点疼', '会震动的玩具', '可以放进去的玩具', '吸的玩具', '只给女生'];
   const cleanItems = [];
   for (const raw of items) {
     const text = String(raw.body || '').trim();
@@ -2110,7 +2111,7 @@ async function handleDeckSave(req, res, guest) {
       if (!['继续', '慢一点', '停', '随时'].includes(raw.category)) return fail(res, 'PARAM_OUT_OF_RANGE', '卡片分类不对。');
       cleanItems.push({ id: raw.id || uid('card'), category: raw.category, body: text, opennessReq: OPENNESS.includes(raw.opennessReq) ? raw.opennessReq : '不用', sortOrder: cleanItems.length });
     } else if (type === 'reply') {
-      if (!['回应', '求饶', '表态'].includes(raw.category)) return fail(res, 'PARAM_OUT_OF_RANGE', '回应卡分类不对。');
+      if (!['回应', '求饶', '表态', '撒个娇', '状态', '继续', '慢一点', '停', '随时'].includes(raw.category)) return fail(res, 'PARAM_OUT_OF_RANGE', '回应卡分类不对。');
       cleanItems.push({ id: raw.id || uid('reply'), category: raw.category, body: text, audience: 'holder', sortOrder: cleanItems.length });
     } else {
       if (!['说停用', '忍住用'].includes(raw.zone)) return fail(res, 'PARAM_OUT_OF_RANGE', '句集分区不对。');
@@ -2164,11 +2165,11 @@ async function handleDeckAction(req, res, guest, id, action) {
     const deck = db.decks.find((d) => d.id === id);
     if (!deck || !deckAccessible(deck, guest.id)) return fail(res, 'TARGET_NOT_FOUND', '找不到这个套组。');
     if (!deckUsable(deck)) return fail(res, 'DECK_EMPTY', '这套还是空的，先加几条内容再用。');
-    if (deck.type === 'card') {
+    if (deck.type === 'card' || deck.type === 'reply') {
       for (const r of db.userDecks) {
         if (r.userId === guest.id && r.relation === 'in_use') {
           const other = db.decks.find((d) => d.id === r.deckId);
-          if (other && other.type === 'card') r.relation = 'collected';
+          if (other && other.type === deck.type) r.relation = 'collected';
         }
       }
       upsertUserDeck(guest.id, id, 'in_use', null);
@@ -2189,7 +2190,7 @@ async function handleDeckAction(req, res, guest, id, action) {
   if (action === 'unuse') {
     const deck = db.decks.find((d) => d.id === id);
     if (!deck) return fail(res, 'TARGET_NOT_FOUND', '找不到这个套组。');
-    if (deck.ownerId === 'official') return fail(res, 'PARAM_OUT_OF_RANGE', '官方内容是默认兜底，不能停用。');
+    if (deck.ownerId === 'official' && !deck.presetDeck) return fail(res, 'PARAM_OUT_OF_RANGE', '官方内容是默认兜底，不能停用。');
     let changed = false;
     for (const r of db.userDecks) {
       if (r.userId === guest.id && r.deckId === id && r.relation === 'in_use') { r.relation = 'collected'; changed = true; }
