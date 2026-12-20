@@ -241,7 +241,8 @@ function serveStatic(req, res, urlPath) {
   const st = fs.statSync(file);
   const etag = '"' + st.size + '-' + Math.floor(st.mtimeMs) + '"';
   /* html/js/css 必须协商缓存：否则手机浏览器拿旧版 index.html，新功能/音效永远不生效 */
-  const cache = ['.html', '.js', '.css', '.json'].includes(ext)
+  const cache = ext === '.html' ? 'no-store, must-revalidate'
+    : ['.js', '.css', '.json'].includes(ext)
     ? 'no-cache, must-revalidate' : 'public, max-age=86400';
   const headers = {
     'Content-Type': MIME[ext] || 'application/octet-stream',
@@ -2551,6 +2552,7 @@ function collectTexts(obj, out) {
   if (!obj || typeof obj !== 'object') return out;
   /* sprint: 管理员冲刺环绕文案豁免敏感词过滤（成人站，管理员明确配置的羞辱短语） */
   const skipKeys = { sensitive: 1, rules: 1, titles: 1, id: 1, styleId: 1, mode: 1, sprint: 1,
+    officialCards: 1, officialLines: 1, officialReplies: 1,
     status: 1, type: 1, zone: 1, category: 1, opennessReq: 1, publishedAt: 1,
     startsAt: 1, endsAt: 1, weight: 1, level: 1, exp: 1, version: 1,
     publishedVersion: 1, createdAt: 1, updatedAt: 1, durationMs: 1, sortOrder: 1 };
@@ -3274,6 +3276,13 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === '/api/guest/recover' && method === 'POST') return await handleGuestRecover(req, res);
     if (pathname === '/api/room' && method === 'POST') return await handleRoomAction(req, res);
+    /* 文案敏感词预检不要求游客身份：管理员只登后台/游客凭证失效时旧版前端
+       会把 ADULT_REQUIRED 误报成「冲刺文案包含不合适内容」，免身份后旧缓存也能保存 */
+    if (pathname === '/api/content/check' && method === 'POST') {
+      const body = await readBody(req);
+      if (!body) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
+      return ok(res, { filtered: filtered(String(body.text || '').slice(0, 200)) });
+    }
 
     // everything below requires a guest identity
     const guest = requireGuest(req, res);
@@ -3283,11 +3292,6 @@ const server = http.createServer(async (req, res) => {
     if ((pathname === '/api/voice-sample' || pathname === '/api/voice-sample/') && method === 'GET') return handleVoiceSampleGet(req, res);
     if ((pathname === '/api/voice-sample' || pathname === '/api/voice-sample/') && method === 'POST') return await handleVoiceSamplePost(req, res, guest);
     if (pathname === '/api/friend-identity' && method === 'POST') return await handleFriendIdentity(req, res, guest);
-    if (pathname === '/api/content/check' && method === 'POST') {
-      const body = await readBody(req);
-      if (!body) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
-      return ok(res, { filtered: filtered(String(body.text || '')) });
-    }
     if (pathname === '/api/feedback' && method === 'POST') {
       const body = await readBody(req);
       if (!body) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
