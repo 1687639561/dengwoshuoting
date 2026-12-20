@@ -688,6 +688,8 @@ input[type=range].tempo::-moz-range-thumb{width:44px;height:44px}
 .cp-fast{display:none}
 body.ll-game,body.ll-spec,body.ll-solo{--ll-stage:52dvh;--ll-rhythm:104px;--ll-bottom:62px;
   --ll-chath:calc(100dvh - var(--ll-stage) - var(--ll-rhythm))}
+/* layout7 只放大滑条滑块：layout5 比例为基线，节奏区 150->162px 容纳大滑块，舞台微缩 */
+body.ll-game{--ll-stage:47.6dvh;--ll-rhythm:162px}
 body.ll-game #topbar,body.ll-spec #topbar,body.ll-solo #topbar,
 body.ll-game #botnav,body.ll-spec #botnav,body.ll-solo #botnav,
 body.ll-game #appFooter,body.ll-spec #appFooter,body.ll-solo #appFooter{display:none!important}
@@ -763,53 +765,53 @@ body.ll-game #ctrlMirror .mirrorbar i{position:absolute;bottom:0;left:0;width:10
   background:linear-gradient(0deg,#ff2e63,#ffb3c6);border-radius:99px}
 /* 节奏区两行，无背景：上行 慢一点/继续/快一点/停，下行 节拍+滑杆+冲刺 */
 body.ll-game #rolePanels{position:absolute;top:var(--ll-stage);left:0;right:0;height:var(--ll-rhythm);z-index:20}
-body.ll-game #gameWrap>main:has(#cpGrant){--ll-rhythm:156px}
+body.ll-game #gameWrap>main:has(#cpGrant){--ll-rhythm:218px}
 body.ll-game #gameWrap>main:has(#pzReady),body.ll-game #gameWrap>main:has(#vdAllow),
 body.ll-game #gameWrap>main:has(#hGo),body.ll-game #gameWrap>main:has(#hReopen){--ll-rhythm:196px}
-body.ll-game #gameWrap>main:has(.holderbtns){--ll-rhythm:118px}
+body.ll-game #gameWrap>main:has(.holderbtns){--ll-rhythm:150px}
 body.ll-game #rolePanels .card{background:none;border:none;box-shadow:none;padding:0;margin:0!important}
 body.ll-game #rolePanels h3{display:none}
-body.ll-game .cp-bpmrow{position:absolute;left:12px;top:54px;height:42px;margin:0!important;gap:5px;
+body.ll-game .cp-bpmrow{position:absolute;left:12px;top:76px;height:68px;margin:0!important;gap:5px;
   display:flex;align-items:center;line-height:1;flex-wrap:nowrap;white-space:nowrap}
-body.ll-game .cp-bpmrow .small{font-size:12px;opacity:.92;text-shadow:0 1px 6px rgba(0,0,0,.7)}
-body.ll-game #cpBpmNum{font-size:20px!important;line-height:1;font-variant-numeric:tabular-nums;text-shadow:0 1px 8px rgba(0,0,0,.7)}
-body.ll-game #cpSlider{position:absolute;left:136px;right:96px;top:52px;width:auto;height:42px}
-body.ll-game #cpSlider::-webkit-slider-runnable-track{height:6px;border:none;border-radius:99px;
+body.ll-game .cp-bpmrow .small{font-size:13px;opacity:.92;text-shadow:0 1px 6px rgba(0,0,0,.7)}
+body.ll-game #cpBpmNum{font-size:25px!important;line-height:1;font-variant-numeric:tabular-nums;text-shadow:0 1px 8px rgba(0,0,0,.7)}
+body.ll-game #cpSlider{position:absolute;left:152px;right:104px;top:74px;width:auto;height:68px}
+body.ll-game #cpSlider::-webkit-slider-runnable-track{height:14px;border:none;border-radius:99px;
   background:linear-gradient(90deg,rgba(255,143,176,.55),rgba(255,46,99,.75));
   box-shadow:inset 0 1px 3px rgba(0,0,0,.45);-webkit-mask-image:none;mask-image:none}
-body.ll-game #cpSlider::-webkit-slider-thumb{width:28px;height:28px;margin-top:-11px;
-  border:2px solid rgba(255,255,255,.9);
+body.ll-game #cpSlider::-webkit-slider-thumb{width:52px;height:52px;margin-top:-19px;
+  border:3px solid rgba(255,255,255,.95);
   box-shadow:0 3px 12px rgba(0,0,0,.45),0 0 18px rgba(255,46,99,.55);transition:transform .15s ease}
 body.ll-game #cpSlider:active::-webkit-slider-thumb{transform:scale(1.15)}
-body.ll-game #cpSlider::-moz-range-track{height:6px;border:none;border-radius:99px;
+body.ll-game #cpSlider::-moz-range-track{height:14px;border:none;border-radius:99px;
   background:linear-gradient(90deg,rgba(255,143,176,.55),rgba(255,46,99,.75));
   box-shadow:inset 0 1px 3px rgba(0,0,0,.45);mask-image:none}
-body.ll-game #cpSlider::-moz-range-thumb{width:24px;height:24px;border:2px solid rgba(255,255,255,.9);
+body.ll-game #cpSlider::-moz-range-thumb{width:48px;height:48px;border:2px solid rgba(255,255,255,.9);
   box-shadow:0 3px 12px rgba(0,0,0,.45),0 0 18px rgba(255,46,99,.55)}
 body.ll-game .cp-sprintrow{position:static;margin:0!important}
-body.ll-game #cpSprintGlow{position:absolute;right:12px;top:54px;height:42px;display:inline-flex;align-items:center;
-  font-size:15.5px;font-weight:800;padding:0 2px;background:none;box-shadow:none;
+body.ll-game #cpSprintGlow{position:absolute;right:12px;top:76px;height:68px;display:inline-flex;align-items:center;
+  font-size:18px;font-weight:800;padding:0 2px;background:none;box-shadow:none;
   text-shadow:0 0 12px rgba(255,46,99,.9),0 0 26px rgba(255,46,99,.5);transition:transform .15s ease}
 body.ll-game #cpSprintGlow:active{transform:scale(.94)}
 /* 次要行收进更多：加时·定时/说一句/力度/自动节奏/冲刺设置/提示 */
 body.ll-game #cpSprintSet,body.ll-game .cp-hint,body.ll-game #cpTimer,
 body.ll-game .cp-introw,body.ll-game .cp-intdotsrow{display:none!important}
-body.ll-game .cp-presets{position:absolute;left:12px;right:116px;top:6px;display:flex;gap:8px}
-body.ll-game .cp-presets .btn{flex:1;width:auto;height:42px;min-height:42px;padding:4px 6px;font-size:13px;
+body.ll-game .cp-presets{position:absolute;left:12px;right:112px;top:10px;display:flex;gap:12px}
+body.ll-game .cp-presets .btn{flex:1;width:auto;height:54px;min-height:54px;padding:4px 2px;font-size:14.5px;
   white-space:nowrap;border-radius:999px;background:rgba(255,255,255,.13);backdrop-filter:blur(8px);
   border:1px solid rgba(255,255,255,.16);color:#f7efe8;transition:transform .15s ease,background .2s ease}
 body.ll-game .cp-presets .btn:active{transform:scale(.95)}
 body.ll-game .cp-presets .presetbtn.on{background:#F3E8DA;color:#2A0A14;font-weight:700;
   border-color:rgba(255,255,255,.85);box-shadow:0 4px 16px rgba(243,232,218,.28)}
 body.ll-game .cp-fast{display:inline-flex}
-body.ll-game #cpStop,body.ll-game #cpResume{position:absolute;right:12px;top:6px;width:92px;height:42px;
-  min-height:42px;font-size:14px;padding:4px 2px;border-radius:999px;transition:transform .15s ease}
+body.ll-game #cpStop,body.ll-game #cpResume{position:absolute;right:12px;top:10px;width:88px;height:54px;
+  min-height:54px;font-size:16px;padding:4px 2px;border-radius:999px;transition:transform .15s ease}
 body.ll-game #cpStop{background:linear-gradient(180deg,#c92a42,#8f1d30);color:#fff;font-weight:700;
   border:1px solid rgba(255,255,255,.22);box-shadow:0 6px 18px rgba(163,41,56,.45)}
 body.ll-game #cpStop:active,body.ll-game #cpResume:active{transform:scale(.95)}
-body.ll-game #cpGrant{position:absolute;left:12px;right:12px;top:102px;width:auto;height:46px;min-height:46px;margin:0!important;border-radius:999px;font-size:16px}
+body.ll-game #cpGrant{position:absolute;left:12px;right:12px;top:154px;width:auto;height:54px;min-height:54px;margin:0!important;border-radius:999px;font-size:18px}
 body.ll-game #rolePanels:has(#cpGrant) .cp-presets .presetbtn{display:none}
-body.ll-game #rolePanels:has(#cpGrant) #cpResume{left:12px;right:12px;width:auto;font-size:14px}
+body.ll-game #rolePanels:has(#cpGrant) #cpResume{left:12px;right:12px;width:auto;font-size:15px}
 body.ll-game .cp-tools{position:static}
 body.ll-game #cpCards,body.ll-game #hReply{position:fixed;right:max(76px,calc(50vw - 194px));bottom:10px;
   width:62px;height:46px;min-height:46px;font-size:13px;padding:4px 2px;z-index:31;
@@ -825,11 +827,11 @@ body.ll-game #cpLines:active,body.ll-game #hLines:active{transform:scale(.94)}
 /* 被控：我快到了大按钮 + 求你让我去/我忍住了/求饶/不舒服先停；说一句进更多，回应卡在底部 */
 body.ll-game .holderstage{display:block;margin:0!important}
 body.ll-game .holderstage>.card{position:absolute;left:0;right:0;top:0;height:var(--ll-rhythm)}
-body.ll-game .holderbtns{position:absolute;left:12px;right:12px;top:6px;display:flex;flex-wrap:wrap;gap:8px}
-body.ll-game .holderbtns .btn{flex:1;min-height:44px;font-size:13.5px;padding:6px 4px;border-radius:999px;white-space:nowrap;
+body.ll-game .holderbtns{position:absolute;left:12px;right:12px;top:10px;display:flex;flex-wrap:wrap;gap:10px}
+body.ll-game .holderbtns .btn{flex:1;min-height:54px;font-size:15px;padding:6px 4px;border-radius:999px;white-space:nowrap;
   border:1px solid rgba(255,255,255,.16);transition:transform .15s ease}
 body.ll-game .holderbtns .btn:active{transform:scale(.96)}
-body.ll-game .holderbtns .wide{flex:1 1 100%;min-height:52px;font-size:16.5px;font-weight:700;
+body.ll-game .holderbtns .wide{flex:1 1 100%;min-height:64px;font-size:19px;font-weight:700;
   box-shadow:0 8px 24px rgba(243,232,218,.22)}
 body.ll-game #hFloat{position:absolute;left:12px;bottom:0;margin:0!important;font-size:12px;text-shadow:0 1px 8px rgba(0,0,0,.85)}
 body.ll-game .ebbwrap{position:fixed;right:max(68px,calc(50vw - 202px));bottom:70px;
@@ -882,9 +884,9 @@ body.ll-game:has(#stageBox.live2d-mode) #rolePanels .presetbtn.on{background:#F3
   border-color:rgba(90,40,60,.45);box-shadow:0 4px 16px rgba(90,40,60,.30)}
 body.ll-game:has(#stageBox.live2d-mode) #rolePanels .btn.danger{background:linear-gradient(180deg,#c92a42,#8f1d30);color:#fff}
 body.ll-game:has(#stageBox.live2d-mode) #cpSlider::-webkit-slider-runnable-track{
-  background:linear-gradient(90deg,rgba(163,41,56,.45),rgba(179,18,63,.80))}
+  background:linear-gradient(90deg,rgba(163,41,56,.55),rgba(179,18,63,.92))}
 body.ll-game:has(#stageBox.live2d-mode) #cpSlider::-moz-range-track{
-  background:linear-gradient(90deg,rgba(163,41,56,.45),rgba(179,18,63,.80))}
+  background:linear-gradient(90deg,rgba(163,41,56,.55),rgba(179,18,63,.92))}
 body.ll-game:has(#stageBox.live2d-mode) #gChatInput{background:rgba(255,248,240,.78);color:#4a1428;
   border-color:rgba(90,40,60,.30)}
 body.ll-game:has(#stageBox.live2d-mode) #cpCards,
@@ -964,6 +966,12 @@ body.ll-solo:has(#soloStage.live2d-mode) #view-solo{background:linear-gradient(1
 body.ll-solo:has(#soloStage.live2d-mode) #soloBtns .btn{background:rgba(90,40,60,.28);color:#4a1428}
 body.ll-solo:has(#soloStage.live2d-mode) #soloBtns .btn.primary{background:#F3E8DA;color:#2A0A14}
 body.ll-solo:has(#soloStage.live2d-mode) #soloStats{color:#4a1428;text-shadow:none}
+/* layout8b 节拍移到节奏区上方右沿：贴舞台下沿小字，无背景，滑杆占满 */
+body.ll-game .cp-bpmrow{left:auto;right:12px;top:-33px;height:24px;min-height:0;gap:3px;pointer-events:none;z-index:21}
+body.ll-game .cp-bpmrow .small{font-size:11px}
+body.ll-game #cpBpmNum{font-size:16px!important}
+body.ll-game #cpSlider{left:12px}
+/* /layout8 */
 </style>
 </head>
 <body>
