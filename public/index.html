@@ -1245,7 +1245,7 @@ body.ll-game #cpSlider{left:12px}
       <button class="btn sm" id="adOfficialAddCard">＋ 指令卡</button>
       <button class="btn sm" id="adOfficialAddReply">＋ 回应卡</button>
       <button class="btn sm" id="adOfficialAddLine">＋ 说一句</button>
-      <select class="input" id="adOfficialFilter" style="width:auto"><option value="">全部分类</option><option value="继续">继续</option><option value="慢一点">慢一点</option><option value="停">停</option><option value="随时">随时</option><option value="回应">回应</option><option value="求饶">求饶</option><option value="表态">表态</option><option value="说停用">说停用</option><option value="忍住用">忍住用</option></select>
+      <select class="input" id="adOfficialFilter" style="width:auto"><option value="">全部分类</option><option value="继续">继续</option><option value="慢一点">慢一点</option><option value="停">停</option><option value="随时">随时</option><option value="回应">回应</option><option value="求饶">求饶</option><option value="表态">表态</option><option value="撒个娇">撒个娇</option><option value="状态">状态</option><option value="说停用">说停用</option><option value="忍住用">忍住用</option></select>
     </div>
     <div class="admin-hint" style="margin-top:6px">指令卡归主控用，回应卡归被控用，说一句按说停用/忍住用分区；发布后前台立刻可用，进行中的对局不中断。</div>
     <div id="adOfficialCardsTable" style="margin-top:10px"></div>
@@ -1458,6 +1458,12 @@ body.ll-game #cpSlider{left:12px}
     <div id="deckList"></div>
   </section>
   <section class="card hidden" id="deckDetailCard" style="margin-top:12px"></section>
+  <section class="card" style="margin-top:12px">
+    <div class="row spread"><h3 style="margin:0">回应卡（被控用）</h3>
+      <span class="small muted">点「用这套」后被控回应面板只显示该套，停用切回默认</span>
+    </div>
+    <div id="replyList" style="margin-top:10px"></div>
+  </section>
 </main>
 
 <!-- 说一句管理 -->
@@ -2345,7 +2351,7 @@ async function respondInvite(id,accept){
 $("#entryWatch").onclick=()=>{document.querySelector("#watchList").scrollIntoView({behavior:"smooth"})};
 
 /* ================= 我的 / 约定档案 ================= */
-const OPENNESS=["不用","凶一点的话","羞耻任务","一点点疼","会震动的玩具","可以放进去的玩具","吸的玩具"];
+const OPENNESS=["不用","凶一点的话","羞耻任务","一点点疼","会震动的玩具","可以放进去的玩具","吸的玩具","只给女生"];
 const PROFILE_TAGS=["慢慢来","喜欢被命令","喜欢命令人","爱听声音","文字派","耐力型","新手友好","深夜出没"];
 let genderLoaded="";
 function multiSeg(el,values){el.innerHTML=values.map(v=>`<button data-v="${esc(v)}">${esc(v)}</button>`).join("");el.addEventListener("click",e=>{const b=e.target.closest("button");if(b)b.classList.toggle("on")})}
@@ -2467,8 +2473,8 @@ const ADMIN_TEXT_FIELDS=[
 ].concat(SETTLE_TEXT_FIELDS);
 const adLines=v=>String(v||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
 function parseAdAnnouncements(v){return adLines(v).slice(0,20).map((line,i)=>{const parts=line.split("|");return{id:"a"+(i+1),title:(parts.shift()||"").trim(),body:parts.join("|").trim(),publishedAt:Date.now()}}).filter(x=>x.title||x.body)}
-function parseAdCards(v){return adLines(v).slice(0,80).map(line=>{const p=line.split("|");const category=(p.shift()||"").trim()||"继续";return{category,body:p.join("|").trim()}}).filter(x=>x.body)}
-function parseAdLines(v){return adLines(v).slice(0,80).map(line=>{const p=line.split("|");const zone=(p.shift()||"").trim();const category=(p.shift()||"").trim()||"命令";return{zone:["说停用","忍住用"].includes(zone)?zone:"说停用",category,body:p.join("|").trim()}}).filter(x=>x.body)}
+function parseAdCards(v){return adLines(v).slice(0,200).map(line=>{const p=line.split("|");const category=(p.shift()||"").trim()||"继续";return{category,body:p.join("|").trim()}}).filter(x=>x.body)}
+function parseAdLines(v){return adLines(v).slice(0,200).map(line=>{const p=line.split("|");const zone=(p.shift()||"").trim();const category=(p.shift()||"").trim()||"命令";return{zone:["说停用","忍住用"].includes(zone)?zone:"说停用",category,body:p.join("|").trim()}}).filter(x=>x.body)}
 const ADM_OFFICIAL={cards:[],lines:[],replies:[]};
 /* 后台冲刺文案编辑器：数据结构与前台一致 {id,text,weight,status,isFallback} */
 const ADM_SPRINT={editor:null};
@@ -2547,13 +2553,13 @@ async function admSprintCheck(){
 }
 function admOfficialNormalize(kind,list){
   return (Array.isArray(list)?list:[]).map(x=>kind==="card"
-    ?{category:String(x.category||"继续"),body:String(x.body||""),enabled:x.enabled!==false}
+    ?{category:String(x.category||"继续"),body:String(x.body||""),opennessReq:String(x.opennessReq||"不用"),enabled:x.enabled!==false}
     :kind==="reply"
     ?{category:String(x.category||"回应"),body:String(x.body||""),enabled:x.enabled!==false}
     :{zone:String(x.zone||"说停用"),category:String(x.category||"命令"),body:String(x.body||""),enabled:x.enabled!==false})
     .filter(x=>x.body);
 }
-function parseAdReplies(v){return adLines(v).slice(0,80).map(line=>{const p=line.split("|");const category=(p.shift()||"").trim()||"回应";return{category:["回应","求饶","表态"].includes(category)?category:"回应",body:p.join("|").trim()}}).filter(x=>x.body)}
+function parseAdReplies(v){return adLines(v).slice(0,200).map(line=>{const p=line.split("|");const category=(p.shift()||"").trim()||"回应";return{category:["回应","求饶","表态","撒个娇","状态","继续","慢一点","停","随时"].includes(category)?category:"撒个娇",body:p.join("|").trim()}}).filter(x=>x.body)}
 function admOfficialLoad(cards,lines,replies){
   ADM_OFFICIAL.cards=admOfficialNormalize("card",cards&&cards.length?cards:parseAdCards($("#adCards").value));
   ADM_OFFICIAL.lines=admOfficialNormalize("line",lines&&lines.length?lines:parseAdLines($("#adLines").value));
@@ -2570,6 +2576,7 @@ function admOfficialCollect(){
     const i=+el.dataset.ofRow,row=ADM_OFFICIAL.cards[i];if(!row)return;
     row.enabled=!!el.querySelector("[data-of-field='enabled']").checked;
     row.category=el.querySelector("[data-of-field='category']").value.trim()||"继续";
+    const oe=el.querySelector("[data-of-field='opennessReq']");if(oe)row.opennessReq=oe.value;
     row.body=el.querySelector("[data-of-field='body']").value.trim();
   });
   $$("#adOfficialLinesTable [data-of-row]").forEach(el=>{
@@ -2594,7 +2601,8 @@ function admOfficialRender(){
   const lineRows=ADM_OFFICIAL.lines.map((x,i)=>({x,i})).filter(o=>!f||o.x.category===f||o.x.zone===f);
   const cardHtml=cardRows.map(({x,i})=>`<div class="cardrow" data-of-row="${i}" style="align-items:center;gap:6px">
     <input type="checkbox" data-of-field="enabled" ${x.enabled?"checked":""} title="启用">
-    <select class="input" data-of-field="category" style="width:110px">${sel(x.category,["继续","慢一点","停","随时"])}</select>
+    <select class="input" data-of-field="category" style="width:90px">${sel(x.category,["继续","慢一点","停","随时"])}</select>
+    <select class="input" data-of-field="opennessReq" style="width:120px">${sel(x.opennessReq||"不用",OPENNESS)}</select>
     <input class="input grow" data-of-field="body" value="${esc(x.body)}" maxlength="60">
     <button class="btn sm" data-of-act="up" data-i="${i}">↑</button><button class="btn sm" data-of-act="down" data-i="${i}">↓</button><button class="btn sm danger" data-of-act="del" data-i="${i}">删</button>
   </div>`).join("");
@@ -2607,7 +2615,7 @@ function admOfficialRender(){
   </div>`).join("");
   const replyHtml=replyRows.map(({x,i})=>`<div class="cardrow" data-of-row="${i}" style="align-items:center;gap:6px">
     <input type="checkbox" data-of-field="enabled" ${x.enabled?"checked":""} title="启用">
-    <select class="input" data-of-field="category" style="width:110px">${sel(x.category,["回应","求饶","表态"])}</select>
+    <select class="input" data-of-field="category" style="width:110px">${sel(x.category,["撒个娇","状态","回应","求饶","表态","继续","慢一点","停","随时"])}</select>
     <input class="input grow" data-of-field="body" value="${esc(x.body)}" maxlength="60">
     <button class="btn sm" data-of-act="up" data-i="${i}">↑</button><button class="btn sm" data-of-act="down" data-i="${i}">↓</button><button class="btn sm danger" data-of-act="del" data-i="${i}">删</button>
   </div>`).join("");
@@ -2775,7 +2783,7 @@ function collectAdminConfig(){
   cfg.cheers={praise:adLines($("#adCheerPraise").value),tease:adLines($("#adCheerTease").value),watch:adLines($("#adCheerWatch").value)};
   cfg.announcements=parseAdAnnouncements($("#adAnnouncements").value);
   admOfficialCollect();admOfficialToText();
-  cfg.officialCards=ADM_OFFICIAL.cards.filter(x=>x.enabled&&x.body).map(x=>({category:x.category,body:x.body}));
+  cfg.officialCards=ADM_OFFICIAL.cards.filter(x=>x.enabled&&x.body).map(x=>({category:x.category,body:x.body,opennessReq:x.opennessReq||"不用"}));
   cfg.officialReplies=ADM_OFFICIAL.replies.filter(x=>x.enabled&&x.body).map(x=>({category:x.category,body:x.body}));
   cfg.officialLines=ADM_OFFICIAL.lines.filter(x=>x.enabled&&x.body).map(x=>({zone:x.zone,category:x.category,body:x.body}));
   const c=Object.assign({},SPRINT_DEFAULT,base.sprint||{});
@@ -3340,28 +3348,47 @@ async function loadLineList(){
   $("#lineList").innerHTML=list.length?list.map(d=>deckRow(d,"line")).join(""):`<div class="small muted" style="padding:10px 0">这里还空着。</div>`;
   bindDeckRows($("#lineList"),"line");
 }
+async function loadReplyList(){
+  const j=await api("/api/decks?type=reply&sort=hot");
+  const list=j.ok?(j.data.decks||[]):[];S.replydecks=list;
+  const el=$("#replyList");if(!el)return;
+  el.innerHTML=list.length?list.map(d=>deckRow(d,"reply")).join(""):`<div class="small muted" style="padding:10px 0">这里还空着。</div>`;
+  bindDeckRows(el,"reply");
+}
+async function openReplyDetail(id){
+  const d=await getDeck(id);if(!d){toast("这套内容已不可用");loadReplyList();return}
+  const items=d.items||[],cats=[...new Set(items.map(x=>x.category||"撒个娇"))];
+  openModal(`<h3>${esc(d.name)}</h3>
+  <div class="small muted" style="margin-bottom:8px">${esc(d.authorName||"")} · ${items.length} 张 · ${cats.map(c=>`${esc(c)} ${items.filter(x=>x.category===c).length}`).join(" · ")}</div>
+  <div style="max-height:50vh;overflow-y:auto">${cats.map(c=>`<div class="small" style="margin:10px 0 4px"><b>${esc(c)}</b></div>`+items.filter(x=>x.category===c).map(x=>`<div class="cardrow"><div class="body">${esc(x.body)}</div></div>`).join("")).join("")}</div>
+  <div class="row wrap deckbar" style="margin-top:12px">${d.inUse?`<button class="btn sm" id="rpUnuse">停用，切回默认回应卡</button>`:`<button class="btn sm primary" id="rpUse">用这套</button>`}</div>`,()=>{
+    const u=$("#rpUse"),un=$("#rpUnuse");
+    if(u)u.onclick=async()=>{const j=await api(`/api/decks/${id}/use`,{method:"POST",body:{}});toast(j.ok?"已设为在用":j.error.message);closeModal();loadReplyList()};
+    if(un)un.onclick=async()=>{const j=await api(`/api/decks/${id}/unuse`,{method:"POST",body:{}});toast(j.ok?"已停用，切回默认回应卡":j.error.message);closeModal();loadReplyList()};
+  });
+}
 const decksChanged=()=>{cardPool=null};
 function deckRow(d,type){
-  const counts=d.categoryCounts||{},n=d.itemCount??d.items?.length??0,mine=!!d.isMine,off=!!d.isOfficial;
-  const cnt=type==="card"?`继续 ${counts["继续"]||0} · 慢 ${counts["慢一点"]||0} · 停 ${counts["停"]||0} · 随时 ${counts["随时"]||0}`:`${n} 句`;
+  const counts=d.categoryCounts||{},n=d.itemCount??d.items?.length??0,mine=!!d.isMine,off=!!d.isOfficial,preset=!!d.isPreset;
+  const cnt=type==="card"?`继续 ${counts["继续"]||0} · 慢 ${counts["慢一点"]||0} · 停 ${counts["停"]||0} · 随时 ${counts["随时"]||0}`:type==="reply"?Object.entries(counts).map(([k,v])=>`${k} ${v}`).join(" · "):`${n} 句`;
   const zones=d.inUseZones||[];
   const empty=n===0;
   const review=mine&&d.status==="published"?(d.reviewStatus==="pending"?'<span class="tag">审核中</span>':d.reviewStatus==="rejected"?'<span class="tag">未通过</span>':""):"";
   return `<div class="deckitem${d.inUse?" in-use":""}"><div class="grow">
-    <div><b>${esc(d.name)}</b> ${d.inUse?`<span class="tag pink">在用${type==="line"&&zones.length?" · ${zones.map(esc).join(" / ")}":""}</span>`:""} ${review} ${d.relation==="collected"?'<span class="tag">已存</span>':""} ${d.source==="imported_code"?'<span class="tag">来自码</span>':""}</div>
+    <div><b>${esc(d.name)}</b> ${d.inUse?`<span class="tag pink">在用${type==="line"&&zones.length?" · "+zones.map(esc).join(" / "):""}</span>`:""} ${review} ${d.relation==="collected"?'<span class="tag">已存</span>':""} ${d.source==="imported_code"?'<span class="tag">来自码</span>':""}</div>
     <div class="small muted" style="margin-top:3px">${esc(d.authorName||"")} ${off?'<span class="tag">官方</span>':""} · ${cnt} · ♡ ${d.likeCount||0} · 导入 ${d.importCount||0}${(d.tags||[]).length?" · "+d.tags.map(esc).join(" / "):""}</div>
     ${empty?'<div class="small warnline" style="margin-top:3px">这套还是空的，加几条内容或直接删除。</div>':""}</div>
     <div class="row wrap deckacts">
       <button class="btn sm" data-open="${esc(d.id)}">打开</button>
       ${d.usable!==false&&!d.inUse?`<button class="btn sm primary" data-use="${esc(d.id)}">用这套</button>`:""}
-      ${d.inUse&&!off?`<button class="btn sm" data-unuse="${esc(d.id)}">停用</button>`:""}
+      ${d.inUse&&(!off||preset)?`<button class="btn sm" data-unuse="${esc(d.id)}">停用</button>`:""}
       ${!d.relation&&!mine?`<button class="btn sm" data-collect="${esc(d.id)}">存下来</button>`:""}
       ${mine?`<button class="btn sm ghost" data-deldeck="${esc(d.id)}">删除</button>`:!off?`<button class="btn sm ghost" data-report="${esc(d.id)}">举报</button>`:""}
     </div></div>`;
 }
 function bindDeckRows(root,type){
-  const refresh=()=>{decksChanged();type==="card"?loadDeckList():loadLineList()};
-  root.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openDeckDetail(b.dataset.open,type));
+  const refresh=()=>{decksChanged();type==="card"?loadDeckList():type==="reply"?loadReplyList():loadLineList()};
+  root.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>type==="reply"?openReplyDetail(b.dataset.open):openDeckDetail(b.dataset.open,type));
   root.querySelectorAll("[data-use]").forEach(b=>b.onclick=async()=>{
     if(type==="line")return openDeckDetail(b.dataset.use,"line");
     const j=await api(`/api/decks/${b.dataset.use}/use`,{method:"POST",body:{}});
@@ -3385,15 +3412,15 @@ async function deleteDeckFlow(id,type){
 }
 segInit($("#deckFilter"),v=>{S.deckFilter=v;loadDeckList()});
 segInit($("#lineFilter"),v=>{S.lineFilter=v;loadLineList()});
-async function getDeck(id){const j=await api("/api/decks/"+encodeURIComponent(id));return j.ok?j.data:null}
+async function getDeck(id){const j=await api("/api/decks/"+encodeURIComponent(id));return j.ok?(j.data.deck||j.data):null}
 async function openDeckDetail(id,type){
   type=type||"card";
   const d=await getDeck(id);if(!d){toast("这套内容已不可用");decksChanged();type==="card"?loadDeckList():loadLineList();return}
   const cardEl=type==="card"?$("#deckDetailCard"):$("#lineDetailCard");
   cardEl.classList.remove("hidden");cardEl.dataset.deckId=id;
   const items=d.items||[];
-  const mine=!!d.isMine,off=!!d.isOfficial,usable=d.usable!==false;
-  const zones=d.inUseZones||[],LINE_ZONES=["说停用","忍住用"];
+  const mine=!!d.isMine,off=!!d.isOfficial,preset=!!d.isPreset,usable=d.usable!==false;
+  const zones=d.inUseZones||[],LINE_ZONES=(type==="line"&&preset&&items.length)?[items[0].zone||"说停用"]:["说停用","忍住用"];
   const reviewTag=mine&&d.status==="published"?(d.reviewStatus==="pending"?' <span class="tag">审核中</span>':d.reviewStatus==="rejected"?' <span class="tag">未通过</span>':""):"";
   let tabsHtml="";
   if(type==="card"){const cats=["继续","慢一点","停","随时"];tabsHtml=`<div class="tabs" data-tabs>${cats.map((c,i)=>`<button data-v="${c}" class="${i===0?"on":""}">${c} ${items.filter(x=>x.category===c).length}</button>`).join("")}</div><div class="small muted" style="margin-bottom:8px">选哪一类的卡，灯就换到哪一类：继续、慢一点、停；随时不换灯</div>`}
@@ -3402,9 +3429,9 @@ async function openDeckDetail(id,type){
   cardEl.innerHTML=`
     <div class="row spread"><h3 style="margin:0">${esc(d.name)}</h3><span class="small muted">分享码 <b style="letter-spacing:2px">${esc(d.shareCode||"——")}</b></span></div>
     <div class="small muted" style="margin:6px 0">${esc(d.authorName||"")} ${off?'<span class="tag">官方</span>':""} · ${(d.tags||[]).map(esc).join(" / ")||"无标签"} · ${items.length} 条 · ♡ ${d.likeCount||0} · 导入 ${d.importCount||0} · ${stateTag}${reviewTag}</div>
-    ${type==="card"&&!off?`<div class="setrow"><span>局内用这套${mine?"":"（自建排前、官方跟随）"}</span><span class="switch"><input type="checkbox" data-inuse ${d.inUse?"checked":""} ${usable?"":"disabled"}><i></i></span></div>`:""}
+    ${type==="card"&&(!off||preset)?`<div class="setrow"><span>局内用这套${mine?"":"（自建排前、官方跟随）"}</span><span class="switch"><input type="checkbox" data-inuse ${d.inUse?"checked":""} ${usable?"":"disabled"}><i></i></span></div>`:""}
     ${type==="card"&&mine&&!off?`<div class="setrow"><span>同时用现成的卡</span><span class="switch"><input type="checkbox" data-alsoready ${d.alsoOfficial!==false?"checked":""}><i></i></span></div>`:""}
-    ${type==="line"?`<div class="row wrap deckbar">${LINE_ZONES.map(z=>`<button class="btn sm ${zones.includes(z)?"on":""}" data-usezone="${z}" ${usable&&!zones.includes(z)?"":"disabled"}>${z} · ${zones.includes(z)?"在用":"用这套"}</button>`).join("")}${zones.length&&!off?'<button class="btn sm" data-unuse>停用</button>':""}<span class="small muted">每个分区只留一套在用，停用后回到官方句集</span></div>`:""}
+    ${type==="line"?`<div class="row wrap deckbar">${LINE_ZONES.map(z=>`<button class="btn sm ${zones.includes(z)?"on":""}" data-usezone="${z}" ${usable&&!zones.includes(z)?"":"disabled"}>${z} · ${zones.includes(z)?"在用":"用这套"}</button>`).join("")}${zones.length&&(!off||preset)?'<button class="btn sm" data-unuse>停用</button>':""}<span class="small muted">每个分区只留一套在用，停用后回到官方句集</span></div>`:""}
     ${tabsHtml}
     <div data-items></div>
     ${mine?`<div class="row wrap deckbar"><button class="btn sm primary" data-add>＋ 加一条</button>
@@ -3415,7 +3442,7 @@ async function openDeckDetail(id,type){
       <button class="btn sm ghost" data-copycode>复制分享码</button></div>`:
       `<div class="row wrap deckbar"><button class="btn sm" data-collect2>存下来</button>${!off?'<button class="btn sm primary" data-usecollect>存下来并用这套</button><button class="btn sm ghost" data-report2>举报这套</button>':""}</div>`}`;
   const itemsBox=cardEl.querySelector("[data-items]");
-  let curTab=type==="card"?"继续":"说停用";
+  let curTab=type==="card"?"继续":LINE_ZONES[0];
   function renderItems(){
     const filtered=type==="card"?items.filter(x=>x.category===curTab):items.filter(x=>(x.zone||"说停用")===curTab);
     itemsBox.innerHTML=filtered.length?filtered.map(x=>`<div class="cardrow"><div class="body">${esc(x.body)}<div class="phasehint">${type==="card"?`发出去灯换到这里 → ${esc(catPhase(x.category))} ｜ 门槛：${esc(x.opennessReq||"不用")}`:`${esc(x.category||"")} · ${esc(x.zone||"")}`}</div></div>${mine?`<button class="btn sm" data-edit="${esc(x.id)}">改</button><button class="btn sm ghost" data-del="${esc(x.id)}">删</button>`:""}</div>`).join(""):`<div class="small muted">这一页还没有内容。</div>`;
@@ -3443,8 +3470,8 @@ async function openDeckDetail(id,type){
     q("[data-copycode]").onclick=()=>{if(navigator.clipboard)navigator.clipboard.writeText(d.shareCode||"");toast("分享码已复制")};
     const ao=q("[data-alsoready]");if(ao)ao.onchange=async()=>{const j=await saveDeck(Object.assign({},d,{alsoOfficial:ao.checked}));if(!j.ok)ao.checked=!ao.checked;else toast(ao.checked?"局内会同时用现成的卡":"局内只用这套")};
   }else{
-    q("[data-collect2]").onclick=async()=>{const j=await api(`/api/decks/${id}/collect`,{method:"POST",body:{}});toast(j.ok?"存下来啦":j.error.message)};
-    q("[data-usecollect]").onclick=async()=>{await api(`/api/decks/${id}/collect`,{method:"POST",body:{}});const j=await useIn(type==="line"?"说停用":undefined);toast(j.ok?"存好并设为在用":j.error.message);decksChanged();openDeckDetail(id,type)};
+    const c2=q("[data-collect2]");if(c2)c2.onclick=async()=>{const j=await api(`/api/decks/${id}/collect`,{method:"POST",body:{}});toast(j.ok?"存下来啦":j.error.message)};
+    const uc=q("[data-usecollect]");if(uc)uc.onclick=async()=>{await api(`/api/decks/${id}/collect`,{method:"POST",body:{}});const j=await useIn(type==="line"?LINE_ZONES[0]:undefined);toast(j.ok?"存好并设为在用":j.error.message);decksChanged();openDeckDetail(id,type)};
     const rp=q("[data-report2]");if(rp)rp.onclick=async()=>{const j=await api(`/api/decks/${id}/report`,{method:"POST",body:{}});toast(j.ok?"已举报":j.error.message)};
   }
   cardEl.scrollIntoView({behavior:"smooth"});
@@ -3540,7 +3567,7 @@ function importDeck(type){
 }
 $("#deckImportBtn").onclick=()=>importDeck("card");$("#lineImportBtn").onclick=()=>importDeck("line");
 show("lobby");
-loadDeckList();loadLineList();
+loadDeckList();loadLineList();loadReplyList();
 
 /* ================= 房间引擎：同步 / 事件 / 等待页 ================= */
 function openFriendRoom(prefillCode){
@@ -4827,16 +4854,12 @@ let replyPool=null;
 async function ensureReplyPool(){
   /* 每次打开都拉最新官方回应卡，后台发布后被控立刻能用 */
   let items=(await inUseDecks("reply")).reduce((a,d)=>a.concat(d.items.map(x=>Object.assign({},x,{_deckId:d.id,_mine:!!d.isMine}))),[]);
-  if(!items.length){items=[
-    {body:"听到了，我跟着你的节奏。",category:"回应"},{body:"好，我不动，等你说。",category:"回应"},
-    {body:"求你了，让我动一下……",category:"求饶"},{body:"我真的快忍不住了。",category:"求饶"},
-    {body:"我忍住了，你夸夸我。",category:"表态"},{body:"我听你的，你说了算。",category:"表态"}
-  ].map((x,i)=>Object.assign({id:"off-reply-"+i},x))}
+  if(!items.length){items=[{body:"就差一点了……",category:"撒个娇"},{body:"还想要",category:"撒个娇"},{body:"我还能忍",category:"撒个娇"},{body:"求你了……",category:"撒个娇"},{body:"别停",category:"撒个娇"},{body:"好难忍",category:"撒个娇"},{body:"好舒服",category:"状态"},{body:"快到了……",category:"状态"},{body:"缓过来一点了",category:"状态"},{body:"再让我缓缓",category:"状态"}].map((x,i)=>Object.assign({id:"off-reply-"+i},x))}
   replyPool=items;return items;
 }
 async function openReplyPanel(){
   const items=await ensureReplyPool();
-  const cats=["回应","求饶","表态"];let cur="回应";
+  const cats=[...new Set(items.map(x=>x.category||"撒个娇"))];let cur=cats[0];
   openModal(`<h3>回应卡</h3>
   <div class="tabs" id="replyTabs">${cats.map(c=>`<button data-v="${c}" class="${c===cur?"on":""}">${c} ${items.filter(x=>x.category===c).length}</button>`).join("")}</div>
   <div class="small muted" style="margin-bottom:8px">点即发送，TA 的舞台上会大字显示。只显示在用的回应卡组。</div>
