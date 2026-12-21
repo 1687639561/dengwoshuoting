@@ -1864,6 +1864,12 @@ actions['chat.quick'] = (ctx) => {
   if (rateLimited('chat:' + ctx.room.code + ':' + ctx.guest.id, 20, 10000)) throw { code: 'RATE_LIMITED' };
   pushChat(ctx.room, 'quick', text, ctx.guest);
 };
+actions['chat.typing'] = (ctx) => {
+  requireMember(ctx);
+  if (ctx.room.phase === 'dissolved') return;
+  if (rateLimited('typing:' + ctx.room.code + ':' + ctx.guest.id, 6, 10000)) return;
+  emit(ctx.room, 'chat_typing', ctx.guest.id, {});
+};
 actions['danmaku.send'] = (ctx) => {
   const room = ctx.room;
   if (!featureOn('danmaku')) throw { code: 'FEATURE_OFF', message: '弹幕喝彩当前已关闭。' };
