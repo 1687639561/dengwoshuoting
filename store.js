@@ -134,9 +134,9 @@ function defaultAdminConfig() {
     stageFx: { preset: 'velvet', layers: { lights: true, kick: true, background: true, particles: false } },
     sprintFx: { preset: 'classic', layers: { rings: true, flow: true, particles: true, orbit: true, copy: true, shock: false, rays: false, vortex: false, bloom: false } },
     /* 舞台样式：original=原版大字舞台（默认），live2d=Live2D 舞台；live2d 为其效果开关 */
-    stage: { mode: 'original', live2d: { fxMaster: true, frequencyFx: true, splash: true, bubbles: true } },
+    stage: { mode: 'live2d', live2d: { fxMaster: true, frequencyFx: true, splash: true, bubbles: true } },
     /* 对局布局：original=原版布局（默认），live=直播布局；后台「布局设置」模块切换 */
-    layout: 'original',
+    layout: 'live',
     /* 节拍声音：classic/muyu/drum/heartbeat/tick/drop，后台「声音设置」切换 */
     sound: { beatStyle: 'classic' },
     sprint: null,
@@ -454,7 +454,7 @@ try {
   if (!Array.isArray(cfg.sensitive.bannedWords)) cfg.sensitive.bannedWords = DEFAULT_BANNED_WORDS.slice();
   if (!Array.isArray(cfg.schedules)) cfg.schedules = [];
   if (!cfg.stage || typeof cfg.stage !== 'object') cfg.stage = clone(def.stage);
-  if (cfg.layout !== 'live') cfg.layout = 'original';
+  if (cfg.layout !== 'live' && cfg.layout !== 'original') cfg.layout = def.layout;
   if (!cfg.sound || typeof cfg.sound !== 'object') cfg.sound = { beatStyle: 'classic' };
   /* 一次性迁移：掉线宽限 60s -> 5min。旧已发布配置里存的 60000 会覆盖新默认，
      首次启动时把各副本里的旧值改成 300000；之后后台再改多少都尊重（标记防重复）。 */
