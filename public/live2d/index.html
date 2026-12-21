@@ -484,7 +484,7 @@ var SINGLE = { cols: 32, rows: 32, canvas: 1024 };
    full-size (len 450 for this pose) so deep insertion shows a clear shaft. */
 var POSES = {
   supine: {
-    label: '仰卧近景', file: 'assets/figure.png',
+    label: '仰卧近景', file: 'assets/figure.webp',
     pivots: [[512,240],[512,350],[512,620],[512,700],[415,610],[609,610],[115,150],[908,150],[75,925],[945,925]],
     w: {
       headEllipse: [512,168,380,170],
@@ -519,7 +519,7 @@ var POSES = {
     springT: { thigh: 6, shin: 12, foot: 6 }, fk: 'supine'
   },
   fullbody: {
-    label: '仰卧全身', file: 'assets/figure-cowgirl-085.png',
+    label: '仰卧全身', file: 'assets/figure-cowgirl-085.webp',
     pivots: [[512,374],[512,502],[512,672],[512,816],[362,748],[663,748],[213,255],[795,251],[136,893],[889,893]],
     w: {
       headEllipse: [512,272,162,196],
@@ -550,7 +550,7 @@ var POSES = {
     springT: { thigh: 6, shin: 12, foot: 6 }, fk: 'supine'
   },
   cowgirl: {
-    label: '女上', file: 'assets/figure-cowgirl-ride.png',
+    label: '女上', file: 'assets/figure-cowgirl-ride.webp',
     pivots: [[512,265],[512,400],[512,600],[512,760],[420,735],[604,735],[150,715],[874,715],[205,885],[819,885]],
     w: {
       headEllipse: [512,190,190,175],
@@ -584,7 +584,7 @@ var POSES = {
        The asset's viewer-abdomen mound was extended up to the base bottom
        (fig y~752-759) so the base rests on it between her hands, and the
        bottom-left transparent UI-icon notch was filled with leg skin. */
-    label: '女上二', file: 'assets/figure-cowgirl2.png',
+    label: '女上二', file: 'assets/figure-cowgirl2.webp',
     pivots: [[512,235],[512,361],[512,538],[512,672],[430,630],[593,630],[157,764],[866,764],[401,790],[623,790]],
     w: {
       headEllipse: [512,168,168,143],
@@ -610,7 +610,7 @@ var POSES = {
     springT: { thigh: 2, shin: 5, foot: 2 }, fk: 'cowgirl'
   },
   cowgirl3: {
-    label: '女上三', file: 'assets/figure-cowgirl3.png',
+    label: '女上三', file: 'assets/figure-cowgirl3.webp',
     pivots: [[512,250],[512,400],[512,600],[512,740],[422,713],[604,713],[109,691],[916,691],[218,895],[807,895]],
     w: {
       headEllipse: [512,180,185,175],
@@ -1910,7 +1910,7 @@ function refreshLoader() {
     : '单层网格加载中… ' + settled + ' / ' + TEX_TOTAL;
   loadBar.style.width = (settled * 100 / TEX_TOTAL) + '%';
   btnRetry.style.display = failed.length ? '' : 'none';
-  if (settled >= TEX_TOTAL && !failed.length) loader.classList.add('done');
+  if (settled >= 1 && texMap[currentPose]) loader.classList.add('done');
 }
 function loadFigureFor(poseName) {
   var file = POSES[poseName].file;
@@ -1939,11 +1939,11 @@ function loadFigureFor(poseName) {
   img.addEventListener('error', bad);
   img.src = file;
 }
-loadFigureFor('supine');
-loadFigureFor('fullbody');
-loadFigureFor('cowgirl');
-loadFigureFor('cowgirl2');
-loadFigureFor('cowgirl3');
+loadFigureFor(currentPose || 'supine');
+(function(){var rest=['supine','fullbody','cowgirl','cowgirl2','cowgirl3'].filter(function(n){return n!==(currentPose||'supine')});
+  var loadRest=function(){rest.forEach(loadFigureFor)};
+  if(window.requestIdleCallback)requestIdleCallback(loadRest,{timeout:2500});else setTimeout(loadRest,900);
+})();
 btnRetry.addEventListener('click', function () {
   var again = failed; failed = []; settled -= again.length;
   again.forEach(function (name) { loadFigureFor(name); });
