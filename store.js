@@ -266,11 +266,6 @@ function normalizeAdminConfig(input, opts) {
   if (input.sprint && typeof input.sprint === 'object') {
     const sp = input.sprint;
     const prev = (!sparse && out.sprint && typeof out.sprint === 'object') ? out.sprint : {};
-    const effects = {};
-    for (const k of ['rings', 'flow', 'particles', 'orbit', 'copy']) {
-      effects[k] = sp.effects && typeof sp.effects[k] === 'boolean' ? sp.effects[k]
-        : prev.effects && typeof prev.effects[k] === 'boolean' ? prev.effects[k] : true;
-    }
     out.sprint = {
       durationSec: num(sp.durationSec, prev.durationSec != null ? prev.durationSec : 20, 10, 60),
       stepSec: num(sp.stepSec, prev.stepSec != null ? prev.stepSec : 5, 1, 30),
@@ -278,7 +273,6 @@ function normalizeAdminConfig(input, opts) {
       maxSec: num(sp.maxSec, prev.maxSec != null ? prev.maxSec : 60, 10, 180),
       dwellBeats: num(sp.dwellBeats, prev.dwellBeats != null ? prev.dwellBeats : 2, 1, 4),
       randomMode: sp.randomMode === 'uniform' || sp.randomMode === 'weighted' ? sp.randomMode : (prev.randomMode || 'weighted'),
-      effects,
       copies: Array.isArray(sp.copies) ? sp.copies.slice(0, 30)
         .filter((c) => c && typeof c === 'object')
         .map((c, i) => ({
@@ -412,11 +406,13 @@ function normalizeAdminConfig(input, opts) {
       layers: boolLayerMap(input.sprintFx.layers, SPRINT_FX_LAYERS, prev.layers || fxDef.sprintFx.layers),
     };
   }
-  // sprint.effects 与 sprintFx.layers 双向同步，任一入口保存都一致
-  if (out.sprint && out.sprint.effects && out.sprintFx && out.sprintFx.layers) {
-    if (input.sprintFx) for (const k of ['rings', 'flow', 'particles', 'orbit', 'copy']) out.sprint.effects[k] = out.sprintFx.layers[k];
-    else if (input.sprint && input.sprint.effects) for (const k of ['rings', 'flow', 'particles', 'orbit', 'copy']) out.sprintFx.layers[k] = out.sprint.effects[k];
+  // 冲刺效果单源 sprintFx.layers；旧客户端只带 sprint.effects 时一次性迁入 sprintFx，不再双写
+  if (!input.sprintFx && input.sprint && input.sprint.effects && out.sprintFx && out.sprintFx.layers) {
+    for (const k of ['rings', 'flow', 'particles', 'orbit', 'copy']) {
+      if (typeof input.sprint.effects[k] === 'boolean') out.sprintFx.layers[k] = input.sprint.effects[k];
+    }
   }
+  if (out.sprint) delete out.sprint.effects;
   if (input.stage && typeof input.stage === 'object') {
     const l2 = (input.stage.live2d && typeof input.stage.live2d === 'object') ? input.stage.live2d : {};
     const prevL2 = (!sparse && out.stage && out.stage.live2d) || {};
