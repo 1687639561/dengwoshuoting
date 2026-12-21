@@ -1316,12 +1316,12 @@ body.ll-game #gSoundBtn::before{background-image:url("data:image/svg+xml,%3Csvg 
 /* 加心动并入右栏（开麦上方），不压聊天 */
 body.ll-game #gHeartBtn{left:auto;right:10px;bottom:calc(186px + env(safe-area-inset-bottom));background:rgba(246,238,242,.08);border:1px solid rgba(246,238,242,.16);color:var(--ink);backdrop-filter:blur(10px)}
 body.ll-game #gChatList{right:118px}
-/* BPM 只留滑杆旁（主控）；被控/旁观保留徽标一处 */
+/* layout8 B版：节拍在节奏区上方右对齐，与控制条分开；滑杆拉长占满（主控）；被控/旁观保留徽标 */
 body.ll-game:has(#cpSlider) .bpm-badge{display:none!important}
-body.ll-game .cp-bpmrow{left:12px;right:auto;top:76px;height:68px;gap:5px;pointer-events:none}
-body.ll-game .cp-bpmrow .small{font-size:13px;color:var(--ink-dim)}
-body.ll-game #cpBpmNum{font-size:24px!important;color:#fff}
-body.ll-game #cpSlider{left:152px;right:104px;top:74px}
+body.ll-game .cp-bpmrow{left:auto;right:12px;top:-33px;height:24px;min-height:0;gap:3px;pointer-events:none;z-index:21;justify-content:flex-end}
+body.ll-game .cp-bpmrow .small{font-size:11px;color:var(--ink-dim)}
+body.ll-game #cpBpmNum{font-size:16px!important;color:#fff}
+body.ll-game #cpSlider{left:12px;right:104px;top:74px}
 /* 滑杆细轨雾团（只样式，拖动逻辑/热区不动） */
 body.ll-game #cpSlider::-webkit-slider-runnable-track{height:6px;background:linear-gradient(90deg,#8F1D30,#E8A0AE);box-shadow:none}
 body.ll-game #cpSlider::-webkit-slider-thumb{width:30px;height:30px;margin-top:-12px;border:none;background:radial-gradient(circle at 38% 34%,#FFE3EA,#E8A0AE 55%,#C24B58);box-shadow:0 0 22px rgba(232,160,174,.65)}
@@ -1368,7 +1368,7 @@ body.ll-spec #dmkSend{background:linear-gradient(180deg,#C24B58,#8F1D30);color:#
 .navbadge{background:#C24B58}
 @media(max-width:380px){.view{padding-left:16px;padding-right:16px}.hero .hi{font-size:27px}}
 @media (orientation:landscape) and (min-width:600px) and (max-height:560px){
- body.ll-game .cp-bpmrow{left:12px;top:76px}body.ll-game #cpSlider{left:152px}
+ body.ll-game .cp-bpmrow{left:auto;right:12px;top:-33px}body.ll-game #cpSlider{left:12px}
  body.ll-game #gHeartBtn{right:10px}
 }
 </style>
@@ -1418,7 +1418,6 @@ body.ll-spec #specChatList{right:128px}
 .ux-num-pop{animation:uxNumPop .3s var(--ux-ease)}
 @keyframes uxNumPop{40%{transform:scale(1.14)}}
 /* 1 发卡飞行动效+收到入场 */
-.ux-fly{position:fixed;z-index:400;pointer-events:none;max-width:240px;padding:10px 14px;border-radius:16px;background:linear-gradient(160deg,rgba(194,75,88,.92),rgba(143,29,48,.92));color:#fff;font-weight:700;font-size:14px;box-shadow:0 14px 34px rgba(0,0,0,.45);will-change:transform,opacity}
 .stage-say.ux-in{animation:uxSayIn .55s var(--ux-ease) both}
 @keyframes uxSayIn{0%{opacity:0;transform:translateY(16px) scale(.92)}60%{opacity:1;transform:translateY(-3px) scale(1.03)}100%{opacity:1;transform:none}}
 /* 3 退潮临界:边缘泛红呼吸(叠加已有edge-glow) */
@@ -1479,9 +1478,27 @@ body.ll-game #gCounters:hover,body.ll-game #gSpecCount:hover{opacity:1}
 .ux-empty{text-align:center;padding:26px 16px;border-radius:20px;background:radial-gradient(90% 120% at 50% 0%,rgba(194,75,88,.16),rgba(246,238,242,.03));border:1px dashed rgba(232,160,174,.30);color:#D8BCC9;line-height:1.7}
 .ux-empty .ux-empty-ic{font-size:30px;display:block;margin-bottom:6px;opacity:.85}
 .ux-empty .btn{margin-top:10px}
-body.simple #uxFog,body.simple #uxVignette,body.simple .ux-fly{display:none!important}
-body.simple *{animation-duration:.01s!important}
+body.simple #uxFog,body.simple #uxVignette,body.simple body.simple *{animation-duration:.01s!important}
 @media (prefers-reduced-motion:reduce){#uxFog i,#uxVignette{animation:none!important}}
+/* TA说/你说缩小：小字紧凑，不遮舞台（2026-12-21 用户） */
+.saymod{left:10px;bottom:8px;max-width:min(60%,235px);gap:1px;padding:5px 9px 6px;border-radius:12px;background:rgba(30,6,20,.38)}
+.saymod .stage-say .who{font-size:9px;letter-spacing:1.5px;margin-right:5px}
+.saymod .stage-say.ta .txt{font-size:13.5px;font-weight:700;line-height:1.3;letter-spacing:0}
+.saymod .stage-say.me .txt{font-size:12px;line-height:1.3}
+body.ll-game .saymod{left:10px;bottom:8px;max-width:min(60%,235px)}
+body.ll-game .saymod .stage-say.ta .txt{font-size:13.5px}
+body.ll-game .saymod .stage-say.me .txt{font-size:12px}
+body.ll-spec .saymod{max-width:min(60%,235px)}
+/* 指令/回应/说一句面板：底部矮面板，不盖舞台（2026-12-21 用户） */
+.modal.low{align-items:flex-end;background:transparent}
+.modal.low .box{max-height:44dvh;overflow:hidden;display:flex;flex-direction:column;padding:10px 14px calc(12px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0;background:rgba(22,7,16,.97);backdrop-filter:blur(16px)}
+.modal.low .box::before{margin-bottom:6px}
+.modal.low .box h3{font-size:15px;margin:0 0 6px}
+.modal.low .tabs{flex:none;margin-bottom:6px}
+.modal.low #cardGrid,.modal.low #replyGrid,.modal.low #lineGrid{flex:1 1 auto;min-height:0;max-height:none!important;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.modal.low .cardrow{padding:8px 10px}
+.modal.low .x{width:32px;height:32px}
+@media(min-width:700px){.modal.low{align-items:flex-end}.modal.low .box{border-radius:20px 20px 0 0}}
 </style>
 </head>
 <body>
@@ -2309,15 +2326,15 @@ function toastAction(text,actionLabel,onAction,ms=8000){
 function overlay(big,sub,ms){const o=$("#overlay");$("#overlayBig").textContent=big;$("#overlaySub").textContent=sub||"";o.classList.add("open");if(ms)setTimeout(()=>o.classList.remove("open"),ms)}
 function closeOverlay(){$("#overlay").classList.remove("open")}
 let modalCleanup=null;const modalQueue=[];
-function openModal(html,onOpen){
+function openModal(html,onOpen,opts){
   const m=$("#modal");
-  if(m.classList.contains("open")){modalQueue.push({html,onOpen});return}
-  const b=$("#modalBox");b.innerHTML=html+'<button class="x" id="modalX">✕</button>';m.classList.add("open");$("#modalX").onclick=closeModal;m.onclick=e=>{if(e.target===m)closeModal()};if(onOpen)onOpen(b);
+  if(m.classList.contains("open")){modalQueue.push({html,onOpen,opts});return}
+  const b=$("#modalBox");b.innerHTML=html+'<button class="x" id="modalX">✕</button>';m.classList.toggle("low",!!(opts&&opts.low));m.classList.add("open");$("#modalX").onclick=closeModal;m.onclick=e=>{if(e.target===m)closeModal()};if(onOpen)onOpen(b);
 }
 function closeModal(){
-  $("#modal").classList.remove("open");
+  $("#modal").classList.remove("open","low");
   if(modalCleanup){try{modalCleanup()}catch(e){} modalCleanup=null}
-  const next=modalQueue.shift();if(next)setTimeout(()=>openModal(next.html,next.onOpen),30);
+  const next=modalQueue.shift();if(next)setTimeout(()=>openModal(next.html,next.onOpen,next.opts),30);
 }
 function hideBoot(){const b=$("#bootLoading");if(b)b.remove()}
 function segInit(el,cb){el.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;[...el.children].forEach(x=>x.classList.toggle("on",x===b));cb&&cb(b.dataset.v,b)})}
@@ -5696,7 +5713,7 @@ async function openCardPanel(){
   const cats=["继续","慢一点","停","随时"];let cur=cats.includes(curStage)?curStage:"继续";
   openModal(`<h3>指令卡</h3>
   <div class="tabs" id="cardTabs">${cats.map(c=>`<button data-v="${c}" class="${c===cur?"on":""}">${c} ${items.filter(x=>x.category===c).length}</button>`).join("")}</div>
-  <div class="small muted" style="margin-bottom:8px">选哪一类的卡，灯就换到哪一类：继续、慢一点、停；随时不换灯。点即发送，只显示在用的卡组。</div>
+  <div class="small muted" style="margin-bottom:6px">点即发送，选哪类灯换哪类。</div>
   <div id="cardGrid" style="max-height:46vh;overflow-y:auto"></div>`,()=>{
   const grid=$("#cardGrid");
   function draw(){const list=items.filter(x=>x.category===cur);
@@ -5705,7 +5722,7 @@ async function openCardPanel(){
   }
   $$("#cardTabs button").forEach(b=>b.onclick=()=>{cur=b.dataset.v;$$("#cardTabs button").forEach(x=>x.classList.toggle("on",x===b));draw()});
   draw();
-  });
+  },{low:true});
 }
 let replyPool=null;
 async function ensureReplyPool(){
@@ -5719,7 +5736,7 @@ async function openReplyPanel(){
   const cats=[...new Set(items.map(x=>x.category||"撒个娇"))];let cur=cats[0];
   openModal(`<h3>回应卡</h3>
   <div class="tabs" id="replyTabs">${cats.map(c=>`<button data-v="${c}" class="${c===cur?"on":""}">${c} ${items.filter(x=>x.category===c).length}</button>`).join("")}</div>
-  <div class="small muted" style="margin-bottom:8px">点即发送，TA 的舞台上会大字显示。只显示在用的回应卡组。</div>
+  <div class="small muted" style="margin-bottom:6px">点即发送。</div>
   <div id="replyGrid" style="max-height:46vh;overflow-y:auto"></div>`,()=>{
   const grid=$("#replyGrid");
   function draw(){const list=items.filter(x=>x.category===cur);
@@ -5728,7 +5745,7 @@ async function openReplyPanel(){
   }
   $$("#replyTabs button").forEach(b=>b.onclick=()=>{cur=b.dataset.v;$$("#replyTabs button").forEach(x=>x.classList.toggle("on",x===b));draw()});
   draw();
-  });
+  },{low:true});
 }
 async function openLinePanel(role){
   const zone=role==="controller"?"说停用":"忍住用";
@@ -5761,7 +5778,7 @@ async function openLinePanel(role){
   };
   $("#lineImport2").onclick=()=>{closeModal();importDeck("line")};
   $("#lineShuffle").onclick=()=>{lines.sort(()=>Math.random()-.5);draw()};
-  });
+  },{low:true});
 }
 
 /* ================= 语音（开麦即通话） ================= */
@@ -6209,26 +6226,7 @@ const simple=()=>document.body.classList.contains("simple");
 const typingEl=document.createElement("div");typingEl.id="uxTyping";typingEl.innerHTML="<span>TA 正在打字</span><i></i><i></i><i></i>";document.body.appendChild(typingEl);
 const offEl=document.createElement("div");offEl.id="uxPeerOff";offEl.textContent="TA 暂时离线 · 计时已冻结，等 TA 回来";document.body.appendChild(offEl);
 
-/* 1 发卡飞行动效:点发 -> 克隆卡片飞向 TA说/舞台;收到 -> 入场 */
-function flyCard(fromEl,text){
-  if(simple()||!fromEl)return;
-  const target=q("#sayTa")||q("#stageBox")||q("#bigWord");if(!target)return;
-  const a=fromEl.getBoundingClientRect(),b=target.getBoundingClientRect();
-  const el=document.createElement("div");el.className="ux-fly";el.textContent=(text||"").slice(0,42);
-  el.style.left=a.left+"px";el.style.top=a.top+"px";document.body.appendChild(el);
-  const dx=(b.left+b.width/2)-(a.left+a.width/2),dy=(b.top+b.height/2)-a.top;
-  el.animate([{transform:"translate(0,0) rotate(0deg) scale(1)",opacity:1},
-    {transform:`translate(${dx*.55}px,${dy*.55-70}px) rotate(-4deg) scale(1.06)`,opacity:1,offset:.55},
-    {transform:`translate(${dx}px,${dy}px) rotate(2deg) scale(.72)`,opacity:0}],
-    {duration:680,easing:"cubic-bezier(.22,1,.36,1)"}).onfinish=()=>el.remove();
-  setTimeout(()=>el.remove(),900);
-}
-document.addEventListener("click",e=>{
-  const b=e.target.closest&&e.target.closest("[data-send],[data-lsend]");
-  if(!b)return;
-  const row=b.closest(".cardrow");const body=row?row.querySelector(".body"):null;
-  flyCard(row||b,body?body.textContent.trim():"");
-},true);
+/* 发卡飞出已删除；收到入场保留 */
 if(typeof stageSay==="function"){
   const orig=stageSay;
   window.stageSay=function(body,ev,p){
