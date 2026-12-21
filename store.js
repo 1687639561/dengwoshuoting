@@ -173,7 +173,7 @@ function defaultAdminConfig() {
     /* 对局布局：live=直播布局（默认），original=原版布局；后台「布局设置」模块切换 */
     layout: 'live',
     /* 节拍声音：classic/muyu/drum/heartbeat/tick/drop，后台「声音设置」切换 */
-    sound: { beatStyle: 'classic' },
+    sound: { beatStyle: 'classic', realSfx: true },
     sprint: null,
     edge: { width: 8, breath80: 2400, breath100: 900, enter80: 80, exit80: 76, enter100: 100, exit100: 96 },
     officialCards: null,
@@ -438,9 +438,14 @@ function normalizeAdminConfig(input, opts) {
     out.sound = {
       beatStyle: BEAT_STYLES.includes(input.sound.beatStyle) ? input.sound.beatStyle
         : (!sparse && out.sound ? out.sound.beatStyle : 'classic'),
+      /* 真实音效默认开（替换原节拍为默认）；后台关掉才回节拍声音 */
+      realSfx: typeof input.sound.realSfx === 'boolean' ? input.sound.realSfx
+        : (!sparse && out.sound ? out.sound.realSfx !== false : true),
     };
   } else if (!sparse && (!out.sound || !BEAT_STYLES.includes(out.sound.beatStyle))) {
-    out.sound = { beatStyle: 'classic' };
+    out.sound = { beatStyle: 'classic', realSfx: true };
+  } else if (!sparse && out.sound && out.sound.realSfx === undefined) {
+    out.sound.realSfx = true;
   }
   if (!sparse) {
     // 补齐旧库/旧快照缺失字段（M22），不覆盖已有值
@@ -645,7 +650,8 @@ try {
   if (!Array.isArray(cfg.schedules)) cfg.schedules = [];
   if (!cfg.stage || typeof cfg.stage !== 'object') cfg.stage = clone(def.stage);
   if (cfg.layout !== 'live' && cfg.layout !== 'original') cfg.layout = def.layout;
-  if (!cfg.sound || typeof cfg.sound !== 'object') cfg.sound = { beatStyle: 'classic' };
+  if (!cfg.sound || typeof cfg.sound !== 'object') cfg.sound = { beatStyle: 'classic', realSfx: true };
+  if (cfg.sound.realSfx === undefined) cfg.sound.realSfx = true;
   /* 一次性迁移：掉线宽限 60s -> 5min。旧已发布配置里存的 60000 会覆盖新默认，
      首次启动时把各副本里的旧值改成 300000；之后后台再改多少都尊重（标记防重复）。 */
   if (!db._grace5mMigrated) {
