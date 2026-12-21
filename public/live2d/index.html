@@ -2569,5 +2569,39 @@ window.__live2d = {
   if (window.parent !== window) window.parent.postMessage({ type: 'l2d-ready' }, location.origin);
 })();
 </script>
+
+<style id="ux12-l2d">
+#uxFogL{position:absolute;inset:0;z-index:6;pointer-events:none;overflow:hidden}
+#uxFogL i{position:absolute;width:75%;height:42%;border-radius:50%;filter:blur(34px);background:radial-gradient(closest-side,rgba(232,160,174,.22),transparent);animation:uxFogLDrift 13s ease-in-out infinite alternate}
+#uxFogL i:first-child{left:-16%;top:6%}
+#uxFogL i:nth-child(2){right:-16%;top:34%;background:radial-gradient(closest-side,rgba(143,29,48,.24),transparent);animation-duration:18s}
+@keyframes uxFogLDrift{from{transform:translateX(-4%) scale(1)}to{transform:translateX(7%) scale(1.14)}}
+#uxBreath{position:absolute;inset:0;z-index:5;pointer-events:none;background:radial-gradient(90% 65% at 50% 38%,rgba(232,160,174,.20),transparent 70%);opacity:.35}
+body.ux-stop-l #uxBreath{background:radial-gradient(90% 65% at 50% 38%,rgba(90,115,150,.30),transparent 70%)}
+body.ux-sprint-l #uxBreath{background:radial-gradient(90% 70% at 50% 38%,rgba(194,40,60,.34),transparent 72%)}
+</style>
+<script id="ux12-l2d-js">
+(function(){
+  var stage=document.querySelector(".stage");if(!stage)return;
+  if(getComputedStyle(stage).position==="static")stage.style.position="relative";
+  var fog=document.createElement("div");fog.id="uxFogL";fog.innerHTML="<i></i><i></i>";stage.appendChild(fog);
+  var br=document.createElement("div");br.id="uxBreath";stage.appendChild(br);
+  var bpm=60,stopped=false,phase=0,last=performance.now();
+  window.addEventListener("message",function(ev){
+    var m=ev.data||{};if(m.type!=="l2d-state")return;
+    if(m.bpm)bpm=m.bpm;stopped=!!m.stopped;
+    document.body.classList.toggle("ux-sprint-l",!!m.sprint);
+    document.body.classList.toggle("ux-stop-l",stopped&&!m.sprint);
+  });
+  (function loop(now){
+    requestAnimationFrame(loop);
+    var dt=Math.min(.05,(now-last)/1000);last=now;
+    if(!stopped)phase+=dt*(bpm/60)*Math.PI*2;
+    var v=.5+.5*Math.sin(phase);
+    br.style.opacity=(.18+.5*v).toFixed(3);
+    fog.style.opacity=(.55+.35*v).toFixed(3);
+  })(last);
+})();
+</script>
 </body>
 </html>
