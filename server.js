@@ -306,7 +306,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
+  '.ico': 'image/x-icon', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.woff2': 'font/woff2',
 };
 function serveStatic(req, res, urlPath) {
   let rel;
@@ -327,9 +327,10 @@ function serveStatic(req, res, urlPath) {
   const st = fs.statSync(real);
   const etag = '"' + st.size + '-' + Math.floor(st.mtimeMs) + '"';
   /* html/js/css 必须协商缓存：否则手机浏览器拿旧版 index.html，新功能/音效永远不生效 */
-  const cache = ext === '.html' ? 'no-store, must-revalidate'
-    : ['.js', '.css', '.json'].includes(ext)
-    ? 'no-cache, must-revalidate' : 'public, max-age=3600';
+  const cache = ['.html', '.js', '.css', '.json'].includes(ext)
+    ? 'no-cache, must-revalidate'
+    : ['.webp', '.png', '.jpg', '.woff2', '.svg', '.ico'].includes(ext)
+    ? 'public, max-age=2592000, immutable' : 'public, max-age=3600';
   const headers = Object.assign({
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Cache-Control': cache, ETag: etag,
@@ -483,6 +484,10 @@ function newGame(room) {
     manualAbove80: false,
     progressPeak: 0,
     sprint: null,        // { endsAt, prevBpm, durationSec }
+    sprintCooldownUntil: 0,
+    preStopBpm: null,
+    lastSay: { controller: null, holder: null },
+    disconnectFrozenMs: 0,
     timedStop: null,     // { endsAt, kind }
     stopStartedAt: 0,
     longestHoldSeconds: 0,
@@ -550,6 +555,8 @@ function memberView(m, spectatorView) {
   const base = {
     role: m.role, ready: m.ready, micState: m.micState,
     nickname: g ? g.nickname : '', displayNo: g ? g.displayNo : '',
+    online: Date.now() - (m.lastSeenAt || 0) < 15000,
+    lastSeenAgoMs: Math.max(0, Date.now() - (m.lastSeenAt || Date.now())),
   };
   if (!spectatorView) base.guestId = m.guestId;
   return base;
@@ -581,6 +588,8 @@ function buildSnapshot(room, viewerId) {
       waitlistOpen: room.waitlistOpen,
       waitlistCount: room.waitlist.length,
       yourRole: role,
+      publicConsent: spectatorView ? {} : Object.assign({}, room.publicConsent),
+      pendingPublicConsent: !spectatorView && !room.isPublic && Object.keys(room.publicConsent || {}).length > 0,
     },
     game: null,
     voice: spectatorView ? {
@@ -616,9 +625,46 @@ function buildSnapshot(room, viewerId) {
       grant: g.grant,
       count10: g.count10 ? { remainingSeconds: Math.max(0, Math.round((g.count10.endsAt - now) / 1000)) } : null,
       counters: g.counters,
+      paused: room.phase === 'paused',
+      pauseReady: Object.assign({}, g.pauseReady || {}),
+      almostFlag: !!g.almostFlag,
+      heldThisStop: !!g.heldThisStop,
+      lastSay: g.lastSay || { controller: null, holder: null },
+      sprintCooldownUntil: g.sprintCooldownUntil || 0,
+      sprintCooldownSeconds: Math.max(0, Math.ceil(((g.sprintCooldownUntil || 0) - now) / 1000)),
+      elapsedSeconds: Math.max(0, Math.round((now - g.startedAt - (g.pausedAccumMs || 0) - (g.disconnectFrozenMs || 0)) / 1000)),
+      peerOffline: room.members.some((m) => m.guestId !== viewerId && now - (m.lastSeenAt || 0) >= 15000),
+      settlement: room.phase === 'settled' && g.settledRecord
+        ? (spectatorView ? {
+            gameId: g.settledRecord.gameId, ending: g.settledRecord.ending,
+            plannedSeconds: g.settledRecord.plannedSeconds, usedSeconds: g.settledRecord.actualSeconds,
+            actualSeconds: g.settledRecord.actualSeconds, peakProgress: g.settledRecord.peakProgress,
+            maxBpm: g.settledRecord.maxBpm, avgBpm: g.settledRecord.avgBpm,
+            counters: g.settledRecord.counters, longestHoldSeconds: g.settledRecord.longestHoldSeconds,
+            settledAt: g.settledRecord.settledAt, curve: g.settledRecord.curve,
+          } : Object.assign({}, g.settledRecord, {
+            exp: { gained: g.settledRecord.expGranted, title: '', newTitle: '', leveledUp: false },
+            stamps: ((g.settledRecord.stampsEarned || {})[viewerId] || []).map((id) => ({ id, name: STAMP_NAMES[id] || id, emoji: '🌸' })),
+            achievements: ((g.settledRecord.stampsEarned || {})[viewerId] || []).map((id) => ({ id, name: STAMP_NAMES[id] || id })),
+          }))
+        : null,
     };
   }
   return snap;
+}
+
+function closePublic(room, actor) {
+  const wasPublic = room.isPublic || room.spectators.length > 0;
+  room.isPublic = false;
+  room.publicConsent = {};
+  if (room.voice && room.voice.publicListen) room.voice.publicListen.active = false;
+  const ev = emit(room, 'public_changed', actor || null, { isPublic: false });
+  for (const sid of room.spectators) room.formerSpectators[sid] = ev.seq;
+  room.spectators = [];
+  room.waitlist = [];
+  room.waitlistOffer = null;
+  room.waitlistOpen = false;
+  return wasPublic;
 }
 
 /* ------------------------------------------------------------------ phase helpers */
@@ -626,6 +672,7 @@ function buildSnapshot(room, viewerId) {
 function enterStop(room, opts) {
   opts = opts || {};
   const g = room.game;
+  g.preStopBpm = g.sprint ? g.sprint.prevBpm : g.bpm;
   if (g.sprint) endSprint(room, true);
   room.phase = 'stopped';
   g.timedStop = opts.seconds ? { endsAt: Date.now() + opts.seconds * 1000, kind: opts.kind || 'timed' } : null;
@@ -638,6 +685,7 @@ function enterStop(room, opts) {
 }
 function exitStop(room, bpm, actor) {
   const g = room.game;
+  if (bpm == null) bpm = g.preStopBpm || 100;
   if (g.stopStartedAt) {
     const held = (Date.now() - g.stopStartedAt) / 1000;
     if (held > g.longestHoldSeconds) g.longestHoldSeconds = held;
@@ -645,6 +693,7 @@ function exitStop(room, bpm, actor) {
   }
   g.timedStop = null;
   g.autoStop = null;
+  g.preStopBpm = null;
   room.phase = 'playing';
   g.bpm = bpm;
   emit(room, 'stage_changed', actor || null, { stage: stageOf(room) });
@@ -654,6 +703,7 @@ function endSprint(room, interrupted) {
   const g = room.game;
   const prev = g.sprint ? g.sprint.prevBpm : 100;
   g.sprint = null;
+  g.sprintCooldownUntil = Date.now() + 10000;
   room.phase = 'playing';
   g.bpm = prev;
   emit(room, 'sprint_ended', null, { interrupted }, { priority: true });
@@ -711,7 +761,10 @@ function settle(room, ending) {
     if (held > g.longestHoldSeconds) g.longestHoldSeconds = held;
     g.stopStartedAt = 0;
   }
-  const actualSeconds = Math.max(0, Math.round((now - g.startedAt - g.pausedAccumMs) / 1000));
+  if (!g.sampling.length || now - g.lastSampleAt >= 500) {
+    g.sampling.push({ tOffsetMs: now - g.startedAt, progress: round1(g.progressReal), bpm: room.phase === 'stopped' ? 30 : g.bpm, stage: stageOf(room) });
+  }
+  const actualSeconds = Math.max(0, Math.round((now - g.startedAt - g.pausedAccumMs - (g.disconnectFrozenMs || 0)) / 1000));
   const avgBpm = actualSeconds > 0 ? Math.round(g.bpmIntegral / actualSeconds) : g.bpm;
   let maxBpm = 0;
   for (const s of g.sampling) if (s.bpm > maxBpm) maxBpm = s.bpm;
@@ -757,7 +810,7 @@ function settle(room, ending) {
     startedAt: g.startedAt,
     endedAt: now,
     settledAt: now,
-    curve: g.sampling.slice(-600),
+    curve: g.sampling.slice(),
   };
   // stamps per player
   const stamps = {};
@@ -827,6 +880,7 @@ function dissolve(room, reason) {
   if (room.phase === 'dissolved') return;
   const wasMatchUnstarted = room.mode === 'match' && (room.phase === 'waiting' || room.phase === 'countdown');
   const memberIds = room.members.map((m) => m.guestId);
+  closePublic(room, null);
   room.phase = 'dissolved';
   room.dissolvedAt = Date.now();
   room.dissolvedReason = reason;
@@ -894,7 +948,7 @@ function gameTick(room, dtMs) {
   // timed stop timer (manual timed stop / plead-triggered / solo stop)
   if (g.timedStop && room.phase === 'stopped' && now >= g.timedStop.endsAt) {
     g.timedStop = null;
-    exitStop(room, 100, null);
+    exitStop(room, null, null);
   }
 
   // auto-rhythm program
@@ -970,6 +1024,7 @@ function gameTick(room, dtMs) {
       bpm: room.phase === 'stopped' ? 30 : g.bpm, stage: stageOf(room),
     };
     g.sampling.push(sample);
+    if (g.sampling.length > 900) g.sampling = g.sampling.filter((_, i) => i % 2 === 0 || i === g.sampling.length - 1);
     emit(room, 'progress_sample', null, {
       progress: round1(g.progressReal), displayProgress: displayProgress(room),
       remainingSeconds: Math.max(0, Math.round((g.endsAt - now) / 1000)),
@@ -981,7 +1036,21 @@ let reaperAt = 0;
 function roomTick(room, dtMs) {
   const now = Date.now();
   if (room.phase === 'countdown' && now >= room.countdownEndsAt) beginGame(room);
-  if (room.game && !room.game.settledFlag &&
+  // 断线感知：任一成员 >15s 无心跳时冻结局时/冲刺/定时停/倒数（宽限内不白流逝）
+  if (room.game && !room.game.settledFlag && room.members.length === 2 &&
+      ['playing', 'stopped', 'sprinting'].includes(room.phase) &&
+      room.members.some((m) => now - (m.lastSeenAt || 0) >= 15000)) {
+    const g = room.game, shift = dtMs;
+    g.endsAt += shift; g.disconnectFrozenMs = (g.disconnectFrozenMs || 0) + shift;
+    if (g.sprint) g.sprint.endsAt += shift;
+    if (g.timedStop) g.timedStop.endsAt += shift;
+    if (g.count10) g.count10.endsAt += shift;
+    if (g.autoStop) g.autoStop.endsAt += shift;
+    if (g.auto) g.auto.nextAt += shift;
+    g.lastSampleAt += shift;
+    if (g.stopStartedAt) g.stopStartedAt += shift;
+    if (g.sprint && g.sprint.startedAt) g.sprint.startedAt += shift;
+  } else if (room.game && !room.game.settledFlag &&
       ['playing', 'stopped', 'sprinting'].includes(room.phase)) {
     gameTick(room, dtMs);
   }
@@ -1195,11 +1264,9 @@ actions['join'] = (ctx) => {
   if (host) host.role = hostRole;
   const m = addMember(room, guest.id, joinerRole);
   m.rolePref = joinerPref;
-  // 成员变更后公开同意失效，新成员未同意前不被旁观（M18）
-  room.isPublic = false;
-  room.publicConsent = {};
-  // a player is no longer a spectator
-  room.spectators = room.spectators.filter((x) => x !== guest.id);
+  // 成员变更后公开同意失效：踢全部旁观者，新成员未同意前不被旁观
+  closePublic(room, guest.id);
+  delete room.formerSpectators[guest.id];
   emit(room, 'member_joined', guest.id, { guestId: guest.id, role: joinerRole });
   if (plannedMin * 60 !== room.plannedSeconds) { /* unreachable, kept for clarity */ }
   ctx.stateSnapshot = buildSnapshot(room, guest.id);
@@ -1210,6 +1277,9 @@ actions['spectate'] = (ctx) => {
   const room = ctx.room, guest = ctx.guest;
   if (memberOf(room, guest.id)) throw { code: 'ROLE_FORBIDDEN' };
   if (!room.isPublic) throw { code: 'CONSENT_REQUIRED', message: '这个房间没有公开，暂时不能旁观。' };
+  if (!['waiting', 'countdown', 'playing', 'stopped', 'sprinting', 'paused', 'awaiting_verdict'].includes(room.phase)) {
+    throw { code: 'PHASE_MISMATCH', message: '这局已经结束了，去看看别的房间吧。' };
+  }
   // 任一成员关了「可被旁观」隐私设置则不可旁观
   for (const m of room.members) {
     const prof = db.profiles[m.guestId];
@@ -1287,19 +1357,7 @@ actions['set_public'] = (ctx) => {
   const m = requireMember(ctx);
   const room = ctx.room;
   const open = !!ctx.body.open;
-  if (!open) {
-    room.isPublic = false;
-    room.publicConsent = {};
-    room.voice.publicListen.active = false;
-    const ev = emit(room, 'public_changed', ctx.guest.id, { isPublic: false });
-    for (const s of room.spectators) room.formerSpectators[s] = ev.seq;
-    room.spectators = [];
-    // 关闭公开同时清候补队列与 offer，防队列里的人之后 confirm 进房（M18）
-    room.waitlist = [];
-    room.waitlistOffer = null;
-    room.waitlistOpen = false;
-    return;
-  }
+  if (!open) { closePublic(room, ctx.guest.id); return; }
   room.publicConsent[ctx.guest.id] = true;
   const allAgreed = room.members.every((x) => room.publicConsent[x.guestId]);
   if (allAgreed) {
@@ -1343,8 +1401,7 @@ actions['swap.respond'] = (ctx) => {
     m.rolePref = m.role === 'controller' ? '说停' : '忍住';
     m.ready = false;
   }
-  room.publicConsent = {};
-  room.isPublic = false;
+  closePublic(room, ctx.guest.id);
   emit(room, 'swap_resolved', ctx.guest.id, { accepted: true }, { audience: 'members' });
   emit(room, 'phase_changed', null, { phase: room.phase });
   ctx.stateSnapshot = buildSnapshot(room, ctx.guest.id);
@@ -1403,7 +1460,7 @@ actions['resume'] = (ctx) => {
   const room = ctx.room;
   const g = requireGame(ctx, ['stopped']);
   if (g.autoStop) { g.autoStop = null; }
-  exitStop(room, 100, ctx.guest.id); // manual resume is always 继续 · 100
+  exitStop(room, null, ctx.guest.id); // 恢复停之前的拍速
 };
 actions['timed_stop'] = (ctx) => {
   requireMember(ctx, ['controller']);
@@ -1420,6 +1477,9 @@ actions['sprint'] = (ctx) => {
   const room = ctx.room;
   const g = requireGame(ctx, ['playing', 'sprinting', 'stopped']);
   if (g.sprint) throw { code: 'SPRINT_ACTIVE' };
+  if ((g.sprintCooldownUntil || 0) > Date.now()) {
+    throw { code: 'SPRINT_COOLDOWN', message: '冲刺冷却中，还剩 ' + Math.ceil((g.sprintCooldownUntil - Date.now()) / 1000) + ' 秒。' };
+  }
   if (room.phase !== 'playing') throw { code: 'PHASE_MISMATCH' };
   const seconds = Number(ctx.body.seconds);
   if (!Number.isInteger(seconds) || seconds < 10 || seconds > 60 || seconds % 5 !== 0) throw { code: 'PARAM_OUT_OF_RANGE' };
@@ -1575,6 +1635,7 @@ actions['card.send'] = (ctx) => {
     cardId: card.id, body: card.body, category: card.category,
     source: source === 'created' ? '自己写的' : source === 'imported' ? '带来的卡' : '现成的卡',
   });
+  if (room.game) room.game.lastSay.controller = { body: card.body, kind: 'card', at: Date.now() };
   pushChat(room, 'card', card.body, ctx.guest);
 };
 actions['line.send'] = (ctx) => {
@@ -1595,6 +1656,7 @@ actions['line.send'] = (ctx) => {
     body = found.item.body;
   } else throw { code: 'LINE_NOT_AVAILABLE' };
   emit(room, 'line_sent', ctx.guest.id, { kind: 'line', audience: m.role, role: m.role, body, zone });
+  if (room.game) room.game.lastSay[m.role] = { body, kind: 'line', at: Date.now() };
   pushChat(room, 'line', body, ctx.guest);
 };
 actions['reply.send'] = (ctx) => {
@@ -1627,6 +1689,7 @@ actions['reply.send'] = (ctx) => {
     cardId: card.id, body: card.body, category: card.category,
     source: source === 'created' ? '自己写的' : source === 'imported' ? '带来的卡' : '现成的卡',
   });
+  if (room.game) room.game.lastSay.holder = { body: card.body, kind: 'reply', at: Date.now() };
   pushChat(room, 'reply', card.body, ctx.guest);
 };
 /* ---------------- holder responses */
@@ -1634,7 +1697,7 @@ actions['holder.almost'] = (ctx) => {
   requireMember(ctx, ['holder']);
   if (rateLimited('almost:' + ctx.room.code + ':' + ctx.guest.id, 10, 10000)) throw { code: 'RATE_LIMITED' };
   const g = requireGame(ctx, ['playing', 'sprinting']);
-  g.counters.almostCount += 1;
+  if (!g.almostFlag) g.counters.almostCount += 1;
   g.almostFlag = true;
   emit(ctx.room, 'holder_almost', ctx.guest.id, { counters: g.counters });
   pushChat(ctx.room, 'system', 'TA 我快到了！', null);
@@ -1658,7 +1721,8 @@ actions['holder.beg'] = (ctx) => {
   requireMember(ctx, ['holder']);
   if (store.isGuestMuted(ctx.guest)) throw { code: 'USER_MUTED' };
   if (rateLimited('beg:' + ctx.room.code + ':' + ctx.guest.id, 10, 10000)) throw { code: 'RATE_LIMITED' };
-  requireGame(ctx, ['stopped']);
+  const g = requireGame(ctx, ['stopped']);
+  g.lastSay.holder = { body: '求你，让我动一下', kind: 'line', at: Date.now() };
   emit(ctx.room, 'line_sent', ctx.guest.id, { body: '求你，让我动一下', system: true });
   pushChat(ctx.room, 'line', '求你，让我动一下', ctx.guest);
 };
@@ -1668,6 +1732,7 @@ actions['holder.plead'] = (ctx) => {
   if (rateLimited('plead:' + ctx.room.code + ':' + ctx.guest.id, 10, 10000)) throw { code: 'RATE_LIMITED' };
   const room = ctx.room;
   const g = requireGame(ctx, ['playing', 'sprinting']);
+  g.lastSay.holder = { body: '求你……让我去吧', kind: 'line', at: Date.now() };
   emit(room, 'line_sent', ctx.guest.id, { body: '求你……让我去吧', system: true });
   pushChat(room, 'line', '求你……让我去吧', ctx.guest);
   if (!g.pleadUsed) {
@@ -1864,11 +1929,8 @@ actions['waitlist.confirm'] = (ctx) => {
     room.plannedSeconds = Math.round(Math.min(interMax, Math.max(interMin, room.plannedSeconds / 60)) * 60);
     room.durationRange = { min: interMin, max: interMax };
   } // 无重叠时以房间既定时长为准：点确认补位即接受这间房的时长，不再 400 挡人
-  room.isPublic = false;
-  room.publicConsent = {};
-  room.waitlist = room.waitlist.filter((x) => x !== ctx.guest.id);
-  room.spectators = room.spectators.filter((x) => x !== ctx.guest.id);
-  room.waitlistOffer = null;
+  closePublic(room, ctx.guest.id);
+  delete room.formerSpectators[ctx.guest.id];
   const m = addMember(room, ctx.guest.id, offer.role);
   m.rolePref = '都可以';
   emit(room, 'member_joined', ctx.guest.id, { guestId: ctx.guest.id, role: offer.role });
@@ -1884,8 +1946,9 @@ actions['rematch'] = (ctx) => {
   if (room.phase !== 'settled' || !g) throw { code: 'PHASE_MISMATCH' };
   const accept = !!ctx.body.accept;
   if (!accept) {
-    g.rematchAccept = {};
-    emit(room, 'rematch_state', ctx.guest.id, { accepts: {} });
+    delete g.rematchAccept[ctx.guest.id];
+    emit(room, 'rematch_state', ctx.guest.id, { accepts: g.rematchAccept });
+    ctx.stateSnapshot = buildSnapshot(room, ctx.guest.id);
     return;
   }
   const newMinutes = Number(ctx.body.plannedMinutes);
@@ -1899,6 +1962,7 @@ actions['rematch'] = (ctx) => {
     room.members.forEach((x) => { x.ready = false; });
     emit(room, 'rematch_state', ctx.guest.id, { accepts: {}, durationChanged: true, plannedSeconds: room.plannedSeconds });
     emit(room, 'toast', null, { text: '时长已调整为 ' + newMinutes + ' 分钟', target: 'all' });
+    ctx.stateSnapshot = buildSnapshot(room, ctx.guest.id);
     return;
   }
   room.extendRequest = null;
@@ -2852,6 +2916,12 @@ async function handleInviteCreate(req, res, guest) {
   if (!target) return fail(res, 'TARGET_NOT_FOUND', '找不到这个人。');
   if (store.isGuestBanned(target)) return fail(res, 'TARGET_NOT_FOUND', '找不到这个人。');
   if (store.isBlockedEitherWay(guest.id, target.id)) return failCode(res, 'BLOCKED');
+  const dup = db.invites.find((i) => i.fromUserId === guest.id && i.toUserId === target.id && i.status === 'pending');
+  if (dup) {
+    const dupRoom = store.rooms.get(dup.roomCode);
+    if (dupRoom && dupRoom.phase === 'waiting') return ok(res, { inviteId: dup.id, roomCode: dup.roomCode, deduped: true });
+    dup.status = 'withdrawn';
+  }
   const prof = db.profiles[guest.id] || store.defaultProfile(guest.id);
   const planned = Math.min(prof.durationMax, Math.max(prof.durationMin, 10));
   const room = createRoom({
@@ -2902,8 +2972,8 @@ async function handleInviteRespond(req, res, guest, id) {
   if (memberOf(room, guest.id)) return fail(res, 'PHASE_MISMATCH', '你已经在这个房间里了。');
   const host = room.members[0];
   if (host) host.role = invite.roleOffer === 'controller' ? 'holder' : 'controller';
-  room.isPublic = false;
-  room.publicConsent = {};
+  closePublic(room, guest.id);
+  delete room.formerSpectators[guest.id];
   const m = addMember(room, guest.id, invite.roleOffer);
   m.rolePref = invite.roleOffer === 'controller' ? '说停' : '忍住';
   invite.status = 'accepted';
@@ -2925,6 +2995,7 @@ function matchCompatible(aProf, bProf, aId, bId) {
 async function handleMatchEnter(req, res, guest) {
   const body = await readBody(req) || {};
   const prof = Object.assign({}, db.profiles[guest.id] || store.defaultProfile(guest.id));
+  if (!prof.saved) { prof.durationMin = 10; prof.durationMax = 30; }
   if (body.rolePref !== undefined) prof.rolePref = normRolePref(body.rolePref);
   else prof.rolePref = normRolePref(prof.rolePref);
   if (store.matchPool.some((e) => e.guestId === guest.id)) {
@@ -2942,6 +3013,7 @@ async function handleMatchEnter(req, res, guest) {
     // 候选用最新资料匹配，不用入池快照（M9）
     const candProf = Object.assign({}, db.profiles[cand.guestId] || cand.profile,
       { rolePref: normRolePref(cand.profile.rolePref) });
+    if (!candProf.saved) { candProf.durationMin = 10; candProf.durationMax = 30; }
     if (!matchCompatible(candProf, prof, cand.guestId, guest.id)) continue;
     store.matchPool.splice(i, 1);
     const interMin = Math.max(candProf.durationMin, prof.durationMin);
@@ -2966,11 +3038,11 @@ async function handleMatchEnter(req, res, guest) {
   store.matchPool.push({ guestId: guest.id, enteredAt: Date.now(), profile: JSON.parse(JSON.stringify(prof)) });
   return ok(res, { matched: false, waitingCount: store.matchPool.length, onlineCount: onlineCount() });
 }
-function handleMatchLeave(req, res, guest) {
+function handleMatchLeave(req, res, guest, body) {
   const idx = store.matchPool.findIndex((e) => e.guestId === guest.id);
   if (idx >= 0) store.matchPool.splice(idx, 1);
   for (const room of store.rooms.values()) {
-    if (room.mode === 'match' && room.phase === 'waiting' && memberOf(room, guest.id)) dissolve(room, 'peer_left');
+    if (room.mode === 'match' && room.phase === 'waiting' && memberOf(room, guest.id)) dissolve(room, body && body.reason === 'rematch' ? 'match_declined' : 'peer_left');
   }
   return ok(res, { left: true });
 }
@@ -4004,6 +4076,17 @@ const server = http.createServer(async (req, res) => {
       if (dmMatch[2] === 'send' && method === 'POST') return await handleDmSend(req, res, guest, pairKey);
     }
 
+    if (pathname === '/api/notifications' && method === 'GET') {
+      const pendingInvites = db.invites.filter((i) => i.toUserId === guest.id && i.status === 'pending');
+      const latestInvite = pendingInvites.length ? pendingInvites[pendingInvites.length - 1] : null;
+      const from = latestInvite ? store.guestById(latestInvite.fromUserId) : null;
+      return ok(res, {
+        inviteCount: pendingInvites.length,
+        latestInvite: latestInvite ? Object.assign({}, latestInvite, { fromNickname: from ? from.nickname : '' }) : null,
+        heartCount: db.hearts.filter((h) => h.toUserId === guest.id && h.state === 'pending').length,
+        unreadDmCount: store.unreadDmCount(guest.id),
+      });
+    }
     if (pathname === '/api/invites' && method === 'POST') return await handleInviteCreate(req, res, guest);
     if (pathname === '/api/invites' && method === 'GET') return handleInviteList(req, res, guest);
     const invMatch = pathname.match(/^\/api\/invites\/([^/]+)\/respond$/);
@@ -4013,7 +4096,7 @@ const server = http.createServer(async (req, res) => {
       if (features.matchingPaused) { await readBody(req); return failCode(res, 'MATCHING_PAUSED'); }
       return await handleMatchEnter(req, res, guest);
     }
-    if (pathname === '/api/match/leave' && method === 'POST') { await readBody(req); return handleMatchLeave(req, res, guest); }
+    if (pathname === '/api/match/leave' && method === 'POST') { const b = await readBody(req); return handleMatchLeave(req, res, guest, b); }
     if (pathname === '/api/match/status' && method === 'GET') return handleMatchStatus(req, res, guest);
     if (pathname === '/api/lobby/people' && method === 'GET') return handleLobbyPeople(req, res, guest, query);
     if (pathname === '/api/lobby/shout' && method === 'POST') return await handleLobbyShout(req, res, guest);
