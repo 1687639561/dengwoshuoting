@@ -1045,7 +1045,6 @@ body.ll-game .bpm-badge,body.ll-spec .bpm-badge,body.ll-solo .bpm-badge{display:
 /* F23 设置常驻可见 */
 #topbar{overflow-x:auto}
 #tbSettings{position:sticky;right:0;background:rgba(30,10,22,.92);z-index:2;flex:none}
-#tbSimple{display:none}
 #topbar .logo,#topbar .iconbtn{flex:none}
 /* 触摸目标 */
 .modal .x{width:44px;height:44px}
@@ -1106,6 +1105,58 @@ body.feat-no-official #lobbyDecks{display:none!important}
 #lobbyDecks .chip{white-space:normal;line-height:1.5}
 .deckitem .grow{min-width:0;overflow-wrap:anywhere}
 </style>
+
+<style id="frontend-dup-fix">
+/* 维护/暂停横幅 */
+#maintBanner{display:none;position:sticky;top:0;z-index:140;background:#5a1630;color:#ffe9f2;
+  padding:10px 16px;font-size:13.5px;line-height:1.55;text-align:center}
+#maintBanner.open{display:block}
+body.ll-game #maintBanner,body.ll-spec #maintBanner,body.ll-solo #maintBanner{position:fixed;left:0;right:0;top:0}
+/* 弹幕飞过整个舞台：按舞台宽（层宽=舞台宽，left:100% 起点，translateX 用 vw 兜底全程） */
+@keyframes dmkfly{from{transform:translateX(0)}to{transform:translateX(calc(-100vw - 100%))}}
+.danmaku,.dmk{left:100%;will-change:transform}
+/* BPM 徽标：直播布局下原版舞台也显示（提高特异性压过 .stage:not(.live2d-mode) 隐藏规则） */
+body.ll-game .stage .bpm-badge,body.ll-spec .stage .bpm-badge,body.ll-solo .stage .bpm-badge{display:block!important}
+/* 退潮触摸区加宽：视觉竖条不变，判定区扩到 56px 宽、上下各扩 14px（伪元素承接指针） */
+body.ll-game .ebbwrap{width:56px;touch-action:none}
+body.ll-game .ebbtrack::before{content:"";position:absolute;left:50%;top:-14px;bottom:-14px;width:56px;
+  transform:translateX(-50%);touch-action:none}
+body.ll-game #ctrlMirror{width:56px}
+/* 准许决策卡不盖按钮区：卡片限高可滚，按钮区在卡下方独立排布 */
+body.ll-game #rolePanels>section.card:has(#hGo,#hGo2,#hWait,#hStopFirst){max-height:calc(var(--ll-rhythm) - 8px);overflow-y:auto;padding:10px 14px!important}
+body.ll-game #gameWrap>main:has(#hGo,#hGo2,#hWait,#hStopFirst){--ll-rhythm:min(372px,58dvh)}
+body.ll-game #rolePanels:has(#hGo,#hGo2,#hWait) .holderbtns{top:198px}
+body.ll-game #hGo,body.ll-game #hGo2{height:48px;min-height:48px;padding:0 12px;margin-top:6px!important}
+body.ll-game #rolePanels>section.card:has(#hGo,#hGo2) .row{margin-top:6px!important}
+body.ll-game #rolePanels>section.card:has(#hGo,#hGo2) .row .btn{height:44px;min-height:44px;padding:0 12px}
+body.ll-game #rolePanels>section.card:has(#hGo,#hGo2)>div{line-height:1.35!important}
+/* 语音面板：贴聊天区上方小条，不盖聊天输入/加心动圆钮 */
+body.ll-game #voicePanelCard{left:68px;right:118px;bottom:calc(64px + env(safe-area-inset-bottom));
+  max-height:120px;padding:10px 14px;z-index:32}
+body.ll-game #voicePanelCard.open{display:block!important}
+/* 旁观弹幕键盘抬升：输入条+发送键随键盘高度上移，聊天区同步让位 */
+body.ll-spec.kb-open #dmkInput{position:fixed;left:10px;right:84px;bottom:calc(var(--kb,0px) + 8px);z-index:80}
+body.ll-spec.kb-open #dmkSend{position:fixed;right:10px;bottom:calc(var(--kb,0px) + 8px);z-index:80}
+body.ll-spec.kb-open #specChatList{bottom:calc(var(--kb,0px) + 66px)}
+body.ll-spec.kb-open #view-spectator .setrow{display:none}
+/* 短屏：舞台再让一点，聊天区保底高度，准许卡内按钮不挤压聊天 */
+@media(max-height:620px){
+  body.ll-game{--ll-stage:34dvh}
+  body.ll-game #gameWrap>main:has(#hGo,#hGo2,#hWait,#hStopFirst){--ll-rhythm:min(348px,62dvh)}
+  body.ll-game #gChatList{min-height:64px}
+  body.ll-spec{--ll-stage:36dvh}
+  body.ll-spec #specChatList{min-height:56px}
+}
+/* 空状态 */
+.emptystate{color:var(--ink-faint);font-size:13px;padding:10px 2px;line-height:1.7}
+body.ll-game #gChatList .emptystate,body.ll-spec #specChatList .emptystate{
+  background:rgba(0,0,0,.35);border-radius:14px;padding:7px 11px;align-self:flex-start}
+/* 声音收藏筛选 */
+.voicefilter{display:flex;gap:7px;margin-top:10px}
+.voicefilter button{border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);
+  border-radius:999px;padding:7px 15px;font-size:13px;min-height:38px;cursor:pointer}
+.voicefilter button.on{background:#F3E8DA;color:#2A0A14;font-weight:700;border-color:transparent}
+</style>
 </head>
 <body>
 <div class="edge-glow left" aria-hidden="true"></div>
@@ -1122,9 +1173,9 @@ body.feat-no-official #lobbyDecks{display:none!important}
   <button class="iconbtn" id="tbCover">遮住屏幕</button>
   <button class="iconbtn" id="tbFeedback">悄悄话箱</button>
   <button class="iconbtn" id="tbHow">怎么玩</button>
-  <button class="iconbtn" id="tbSimple">简洁</button>
   <button class="iconbtn" id="tbSettings">设置</button>
 </header>
+<div id="maintBanner" role="status"></div>
 
 <!-- 入场 -->
 <div id="gate">
@@ -1202,6 +1253,7 @@ body.feat-no-official #lobbyDecks{display:none!important}
 
   <section class="card" style="margin-top:12px">
     <div class="row spread"><h3 style="margin:0">今晚的声音</h3><button class="btn sm" id="voicePubBtn">发布我的声音</button></div>
+    <div class="voicefilter" id="voiceFilter"><button data-vf="all" class="on">全部声音</button><button data-vf="fav">只看收藏</button></div>
     <div id="voiceList" style="margin-top:10px"></div>
   </section>
 
@@ -1221,7 +1273,7 @@ body.feat-no-official #lobbyDecks{display:none!important}
       <button class="btn" id="gotoLines">说一句管理</button>
       <span class="small muted">大厅陈列与局内池同源，在管理页可以逛、存、用、发布。</span>
     </div>
-    <div id="lobbyDecks" style="margin-top:8px"></div>
+    <div id="lobbyDecks" style="margin-top:8px"><div class="emptystate">正在看看今晚的卡组…</div></div>
   </section>
 </main>
 
@@ -1602,11 +1654,11 @@ body.feat-no-official #lobbyDecks{display:none!important}
   <section class="card">
     <div class="row spread"><h3 style="margin:0">心动的人</h3><span class="small muted">加心动 → 对方点「好」→ 成为好友</span></div>
     <div class="setrow"><span>我上线时，悄悄告诉心动的人</span><span class="switch"><input type="checkbox" id="frNotify" checked><i></i></span></div>
-    <div id="friendList"></div>
+    <div id="friendList"><div class="emptystate">正在读取心动的人…</div></div>
   </section>
   <section class="card" style="margin-top:12px">
     <div class="row spread"><h3 style="margin:0">私信</h3><span class="small muted" id="dmUnread"></span></div>
-    <div id="dmList"></div>
+    <div id="dmList"><div class="emptystate">正在读取私信…</div></div>
   </section>
   <section class="card hidden" id="dmConvCard" style="margin-top:12px">
     <div class="row spread"><h3 style="margin:0" id="dmConvTitle">私信</h3><button class="btn sm ghost" id="dmConvClose">收起</button></div>
@@ -1935,7 +1987,6 @@ function segGet(el){const b=el.querySelector("button.on");return b?b.dataset.v:n
 const LS={key:"jianke-guest",set:"lmt-settings",prof:"lmt-profile-cache"};
 const SPRINT_DEFAULT={
   durationSec:20, stepSec:5, minSec:10, maxSec:60, dwellBeats:2, randomMode:"weighted",
-  effects:{rings:true,flow:true,particles:true,orbit:true,copy:true},
   copies:[
     {id:"fallback",text:"冲刺中 · 保持住",weight:1,status:"enabled",isFallback:true},
     {id:"s1",text:"废物母狗",weight:5,status:"enabled",isFallback:false},
@@ -1970,14 +2021,23 @@ const S={
   lastPeer:null, pendingGrant:false, sprintRoomDurations:{},
   admin:{token:"",admin:null,permissions:[],config:null,draft:null,editing:null,unlocked:false,version:null,tab:"overview"},
   settings:Object.assign({beatSound:true,tipSound:true,vibrate:true,heartbeat:true,tts:false,cheerFloat:true,danmakuFloat:true,simple:false,soundOn:true},
-    savedSettings,
-    {sprint:Object.assign({},SPRINT_DEFAULT,savedSettings.sprint||{},{effects:Object.assign({},SPRINT_DEFAULT.effects,(savedSettings.sprint||{}).effects||{})})}),
+    savedSettings),
 };
-function saveSettings(){localStorage.setItem(LS.set,JSON.stringify(S.settings));document.body.classList.toggle("simple",!!S.settings.simple);$("#tbSimple").textContent=S.settings.simple?"简洁 · 开":"简洁";$("#gSoundBtn")&&($("#gSoundBtn").textContent=S.settings.soundOn?"声音开":"声音关");const ss=$("#specSound");if(ss)ss.textContent=S.settings.soundOn?"声音开":"声音关";const sh=$("#specHintSound");if(sh)sh.checked=!!S.settings.tipSound;const so=$("#soloSound");if(so)so.textContent=S.settings.soundOn?"声音开":"声音关";try{l2dPushFx()}catch(e){}}
+function saveSettings(){delete S.settings.sprint;localStorage.setItem(LS.set,JSON.stringify(S.settings));document.body.classList.toggle("simple",!!S.settings.simple);$("#gSoundBtn")&&($("#gSoundBtn").textContent=S.settings.soundOn?"声音开":"声音关");const ss=$("#specSound");if(ss)ss.textContent=S.settings.soundOn?"声音开":"声音关";const sh=$("#specHintSound");if(sh)sh.checked=!!S.settings.tipSound;const so=$("#soloSound");if(so)so.textContent=S.settings.soundOn?"声音开":"声音关";try{l2dPushFx()}catch(e){}}
+/* 设置清单唯一定义：设置弹窗/等待更多/对局更多三处共用同一份渲染与绑定，文案不漂移 */
+const SETTING_DEFS=[["soundOn","声音总开关"],["beatSound","节拍声"],["tipSound","提示音"],["vibrate","跟着节拍振动"],["heartbeat","停的时候听见心跳"],["tts","让 TA 把指令念出来（TTS 播报）"],["cheerFloat","观众的喝彩飘过"],["danmakuFloat","观众的弹幕飘过"],["simple","简洁版（关光效动画，省电）"]];
+function settingsRowsHTML(attr){return SETTING_DEFS.map(([k,l])=>`<div class="setrow"><span>${l}</span><span class="switch"><input type="checkbox" ${attr}="${k}" ${S.settings[k]?"checked":""}><i></i></span></div>`).join("")}
+function setSetting(k,v){S.settings[k]=!!v;saveSettings();
+  if(k==="soundOn"&&v){sfxUnlock();tipBlip()}
+  if(k==="soundOn")toast(v?"声音开 · 听不见请关掉手机静音开关":"声音关");
+  if(k==="simple")toast(v?"简洁版已开：光效动画关掉了":"简洁版已关");}
+function bindSettingsRows(attr){$$("#modalBox ["+attr+"]").forEach(i=>i.onchange=()=>setSetting(i.getAttribute(attr),i.checked))}
+function toggleSound(){setSetting("soundOn",!S.settings.soundOn)}
+function coverScreen(){$("#cover").classList.add("open")}
 const sprintCfg=()=>{
   const pub=(S.adminConfig&&S.adminConfig.sprint)||null;
   const base=Object.assign({},SPRINT_DEFAULT,pub||{});
-  base.effects=Object.assign({},SPRINT_DEFAULT.effects,(pub&&pub.effects)||{});
+  delete base.effects; /* 冲刺效果单源：只认后台 sprintFx.layers，不再读 sprint.effects */
   if(!Array.isArray(base.copies)||!base.copies.length)base.copies=SPRINT_DEFAULT.copies.map(x=>Object.assign({},x));
   /* 旧默认冲刺文案迁移：后台已发布旧五句时换新羞辱短语（用户自改过的不动） */
   const OLD_SPRINT=["跟上这个拍子","就差一点，稳住","再跟两拍","别停，我在数","听我的节奏","废物","贱狗","求我","不许射","不许停","听话","跪好","小狗","忍着","不许去","谢谢主人","主人看着呢"];
@@ -2152,6 +2212,17 @@ const myMember=()=>{if(!S.room)return null;return S.room.members.find(m=>m.guest
 /* ---- bugfix helpers: 举报/屏蔽/复制/功能开关 ---- */
 function featureOn(k){const f=(S.adminConfig&&S.adminConfig.features)||{};return f[k]!==false}
 function applyFeatureFlags(){
+  const f=(S.adminConfig&&S.adminConfig.features)||{};
+  const maint=!!f.maintenance,regPaused=!!f.registrationPaused,matchPaused=!!f.matchingPaused;
+  const banner=$("#maintBanner");
+  if(banner){const msgs=[];
+    if(maint)msgs.push("本站正在维护，暂时不能开始新对局；已经在局里的不受影响，稍后再来。");
+    else if(regPaused)msgs.push("暂停新用户加入：已经有身份的可以正常玩。");
+    if(!maint&&matchPaused)msgs.push("联机匹配暂停中：可以约一个人建房间，或一个人练习。");
+    banner.textContent=msgs.join(" ");banner.classList.toggle("open",msgs.length>0);}
+  const gateBtn=$("#gateEnter");if(gateBtn){gateBtn.disabled=maint||regPaused;gateBtn.textContent=maint?"维护中，稍后再来":regPaused?"暂停新用户加入":txt("gate.enter","进入")}
+  const matchBtn=$("#matchBtn");if(matchBtn){matchBtn.disabled=maint||matchPaused;if(maint||matchPaused)matchBtn.textContent=maint?"维护中":"匹配暂停中";else syncMatchBtn()}
+  const friendBtn=$("#entryFriend");if(friendBtn)friendBtn.disabled=maint;
   document.body.classList.toggle("feat-no-sprint",!featureOn("sprint"));
   document.body.classList.toggle("feat-no-danmaku",!featureOn("danmaku"));
   document.body.classList.toggle("feat-no-report",!featureOn("report"));
@@ -2328,9 +2399,8 @@ function show(view){
 }
 $$("#botnav button").forEach(b=>b.onclick=()=>{const n=b.dataset.nav;if(n==="decks")show("decks");else show(n);if(n==="lobby")refreshLobby();if(n==="profile")loadProfilePage();if(n==="social")loadSocial()});
 $("#logoHome").onclick=()=>{show("lobby");refreshLobby()};
-$("#tbCover").onclick=()=>$("#cover").classList.add("open");
+$("#tbCover").onclick=coverScreen;
 $("#cover").onclick=()=>$("#cover").classList.remove("open");
-$("#tbSimple").onclick=()=>{S.settings.simple=!S.settings.simple;saveSettings();toast(S.settings.simple?"简洁版已开：光效动画关掉了":"简洁版已关")};
 $("#tbHow").onclick=()=>openModal(`<h3>怎么玩</h3>
   <div style="line-height:1.9;font-size:14.5px">
   <p><b>等我说停</b>是两个人的游戏：一个人<b>说停</b>，掌控节奏；一个人<b>忍住</b>，跟着节奏做。</p>
@@ -2353,12 +2423,11 @@ function openSettings(){
   <label class="f">TA 怎么叫你（昵称）</label>
   <div class="row"><input class="input grow" id="setNick" maxlength="12" value="${esc(S.me?S.me.nickname:"")}"><button class="btn" id="setNickSave">保存</button></div>
   <div class="small muted">房间内的昵称以下次进房为准。</div>
-  ${[["beatSound","节拍声"],["tipSound","提示音"],["vibrate","跟着节拍振动"],["heartbeat","停的时候听见心跳"],["tts","让 TA 把指令念出来（TTS 播报）"],["cheerFloat","观众的喝彩飘过"],["danmakuFloat","观众的弹幕飘过"],["simple","简洁版（关光效动画，省电）"]].map(([k,l])=>`<div class="setrow"><span>${l}</span><span class="switch"><input type="checkbox" data-set="${k}" ${S.settings[k]?"checked":""}><i></i></span></div>`).join("")}
+  ${settingsRowsHTML("data-set")}
   <div class="setrow"><span>切到别的页面时，标签页显示成「备忘录」</span><span class="switch"><input type="checkbox" id="setTabMask" ${localStorage.getItem("lmt-tabmask")==="1"?"checked":""}><i></i></span></div>
   <div class="setrow"><span>前台配置更新后自动应用</span><span class="switch"><input type="checkbox" id="setAutoPub" ${localStorage.getItem("lmt-autopub")==="1"?"checked":""}><i></i></span></div>
-  <div class="setrow"><span>声音总开关</span><span class="switch"><input type="checkbox" data-set="soundOn" ${S.settings.soundOn?"checked":""}><i></i></span></div>
   <button class="btn wide" id="setRefreshPublic" style="margin-top:12px">手动刷新前台配置</button>`,()=>{
-  $$("#modalBox [data-set]").forEach(i=>i.onchange=()=>{S.settings[i.dataset.set]=i.checked;saveSettings()});
+  bindSettingsRows("data-set");
   $("#setTabMask").onchange=e=>{localStorage.setItem("lmt-tabmask",e.target.checked?"1":"0");applyTabMask()};
   $("#setAutoPub").onchange=e=>{localStorage.setItem("lmt-autopub",e.target.checked?"1":"0");toast(e.target.checked?"配置更新后会自动应用":"配置更新后会提示你")};
   $("#setRefreshPublic").onclick=()=>loadPublicConfig(true);
@@ -2376,6 +2445,7 @@ $("#gateNick").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefau
 $("#gateRecoverLink").onclick=e=>{e.preventDefault();$("#gateForm").classList.add("hidden");$("#gateRecover").classList.remove("hidden")};
 $("#gateBackLink").onclick=e=>{e.preventDefault();$("#gateRecover").classList.add("hidden");$("#gateForm").classList.remove("hidden")};
 $("#gateEnter").onclick=async()=>{
+  const gf=(S.adminConfig&&S.adminConfig.features)||{};if(gf.maintenance||gf.registrationPaused){$("#gateErr").textContent=gf.maintenance?"本站正在维护，稍后再来。":"暂停新用户加入，已经有身份的请用恢复码找回。";return}
   $("#gateErr").textContent="";
   if(!$("#gateNick").value.trim())$("#gateNick").value="今晚的我";
   if(!$("#gateAdult").checked){
@@ -2432,7 +2502,7 @@ async function refreshLobbyCounts(){
 }
 async function loadLobbyDecks(){
   const j=await api("/api/decks?type=card&sort=hot&pageSize=3");
-  if(j.ok&&j.data){const list=j.data.decks||j.data.list||[];$("#lobbyDecks").innerHTML=list.map(d=>`<span class="chip clickable" data-deck="${esc(d.id)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M12 15.4s-3.1-1.9-3.1-4c0-1 .8-1.8 1.7-1.8.6 0 1.1.3 1.4.7.3-.4.8-.7 1.4-.7.9 0 1.7.8 1.7 1.8 0 2.1-3.1 4-3.1 4z"/></svg> ${esc(d.name)} · ${d.itemCount??d.cardCount??(d.items?d.items.length:"")} 张</span>`).join(" ");
+  if(j.ok&&j.data){const list=j.data.decks||j.data.list||[];$("#lobbyDecks").innerHTML=list.length?list.map(d=>`<span class="chip clickable" data-deck="${esc(d.id)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M12 15.4s-3.1-1.9-3.1-4c0-1 .8-1.8 1.7-1.8.6 0 1.1.3 1.4.7.3-.4.8-.7 1.4-.7.9 0 1.7.8 1.7 1.8 0 2.1-3.1 4-3.1 4z"/></svg> ${esc(d.name)} · ${d.itemCount??d.cardCount??(d.items?d.items.length:"")} 张</span>`).join(" "):'<div class="emptystate">大厅还没有陈列卡组，去「卡组」页逛逛，或自己建一套。</div>';
     $$("#lobbyDecks [data-deck]").forEach(c=>c.onclick=()=>{show("decks");openDeckDetail(c.dataset.deck)})}
 }
 $("#hallInput").addEventListener("input",e=>$("#hallCount").textContent=e.target.value.length);
@@ -2478,10 +2548,16 @@ async function sendInvite(targetId,btn){
 function myProfileRoleOffer(){return S.profile?(S.profile.rolePref||"any"):"any"}
 
 /* ---- 今晚的声音 ---- */
+let voiceFavOnly=false,voiceCache=[];
 async function loadVoices(){
   const j=await api("/api/voice-sample/");
   if(!j.ok)return;
-  const list=j.data.intros||[];
+  voiceCache=j.data.intros||[];
+  renderVoices();
+}
+function renderVoices(){
+  const favsAll=JSON.parse(localStorage.getItem("lmt-voice-favs")||"[]");
+  const list=voiceFavOnly?voiceCache.filter(v=>favsAll.includes(String(v.id))):voiceCache;
   $("#voiceList").innerHTML=list.length?list.map(v=>`
   <div class="card voicecard" style="box-shadow:none"><div class="row">
     <div class="grow"><b>${esc(v.nickname)}</b> <span class="muted small">${esc(v.displayNo||"")}</span> ${v.gender==="female"?'<span class="tag pink">女生</span>':v.gender==="male"?'<span class="tag">男生</span>':""}
@@ -2489,12 +2565,13 @@ async function loadVoices(){
     <button class="btn sm" data-vplay="${esc(v.audioUrl)}">▶ ${Math.round((v.durationMs||0)/1000)}″</button>
     ${v.available?`<button class="btn sm primary" data-vinvite="${esc(v.userId||v.id)}">约 TA</button>`:""}
     <button class="btn sm ghost" data-vfav="${esc(v.id)}">收藏</button>
-  </div></div>`).join(""):`<div class="small muted">今晚还没有人留下声音，你来做第一个。</div>`;
+  </div></div>`).join(""):(voiceFavOnly?`<div class="small muted">还没有收藏的声音。在「全部声音」里点收藏，就会留在这里。</div>`:`<div class="small muted">今晚还没有人留下声音，你来做第一个。</div>`);
   $$("#voiceList [data-vplay]").forEach(b=>b.onclick=()=>{const a=new Audio(b.dataset.vplay);a.play().catch(()=>toast("这段声音暂时播不了"))});
   $$("#voiceList [data-vinvite]").forEach(b=>b.onclick=()=>sendInvite(b.dataset.vinvite,b));
   const favs=JSON.parse(localStorage.getItem("lmt-voice-favs")||"[]");
-  $$("#voiceList [data-vfav]").forEach(b=>{if(favs.includes(b.dataset.vfav))b.textContent="已收藏";b.onclick=()=>{let f=JSON.parse(localStorage.getItem("lmt-voice-favs")||"[]");if(f.includes(b.dataset.vfav)){f=f.filter(x=>x!==b.dataset.vfav);b.textContent="收藏";toast("已取消收藏")}else{f.push(b.dataset.vfav);b.textContent="已收藏";toast("收藏好啦，在这台设备上留着")}localStorage.setItem("lmt-voice-favs",JSON.stringify(f))}});
+  $$("#voiceList [data-vfav]").forEach(b=>{if(favs.includes(b.dataset.vfav))b.textContent="已收藏";b.onclick=()=>{let f=JSON.parse(localStorage.getItem("lmt-voice-favs")||"[]");if(f.includes(b.dataset.vfav)){f=f.filter(x=>x!==b.dataset.vfav);toast("已取消收藏")}else{f.push(b.dataset.vfav);toast("收藏好啦，在「只看收藏」里能找到")}localStorage.setItem("lmt-voice-favs",JSON.stringify(f));renderVoices()}});
 }
+$$("#voiceFilter button").forEach(b=>b.onclick=()=>{voiceFavOnly=b.dataset.vf==="fav";$$("#voiceFilter button").forEach(x=>x.classList.toggle("on",x===b));renderVoices()});
 $("#voicePubBtn").onclick=()=>publishVoice();
 $("#voiceRecBtn").onclick=()=>publishVoice();
 $("#voiceIntroSave").onclick=()=>publishVoice($("#voiceTextIntro").value.trim());
@@ -2537,9 +2614,10 @@ async function loadWatchRooms(){
 let matchTimer=null,matchRole="any";
 segInit($("#matchRoleSeg"),v=>matchRole=v);
 function profileSaved(){return !!(S.profile&&(S.profile._saved||S.profile.saved))}
-function syncMatchBtn(){$("#matchBtn").textContent=profileSaved()?"开始匹配":"先填约定，再开始"}
+function syncMatchBtn(){const f=(S.adminConfig&&S.adminConfig.features)||{};if(f.maintenance||f.matchingPaused)return;$("#matchBtn").textContent=profileSaved()?"开始匹配":"先填约定，再开始"}
 $("#myProfileLink").onclick=e=>{e.preventDefault();show("profile");loadProfilePage()};
 $("#matchBtn").onclick=()=>{
+  const mf=(S.adminConfig&&S.adminConfig.features)||{};if(mf.maintenance)return toast("本站正在维护，稍后再来");if(mf.matchingPaused)return toast("联机匹配暂停中，可以约一个人建房间");
   if(!profileSaved()){show("profile");loadProfilePage();toast("先把约定填好，匹配才准");return}
   const p=S.profile;
   openModal(`<h3>这次匹配</h3>
@@ -2730,9 +2808,9 @@ const ADM_SPRINT={editor:null};
 let FX=null;
 function admFxLoad(cfg){
   if(!FX)FX={stage:{},sprint:{}};
-  const s=cfg.stageFx||{},p=cfg.sprintFx||{},eff=(cfg.sprint&&cfg.sprint.effects)||{};
+  const s=cfg.stageFx||{},p=cfg.sprintFx||{};
   FX.stage={preset:s.preset||STAGE_FX_DEFAULT.preset,layers:Object.assign({},STAGE_FX_DEFAULT.layers,s.layers||{})};
-  FX.sprint={preset:p.preset||SPRINT_FX_DEFAULT.preset,layers:Object.assign({},SPRINT_FX_DEFAULT.layers,p.layers||{},eff)};
+  FX.sprint={preset:p.preset||SPRINT_FX_DEFAULT.preset,layers:Object.assign({},SPRINT_FX_DEFAULT.layers,p.layers||{})};
   admFxRender();
 }
 function admSprintFxMatch(){
@@ -2900,7 +2978,11 @@ function bindOfficialEditor(){
   $("#adOfficialAddReply").onclick=()=>{admOfficialCollect();ADM_OFFICIAL.replies.push({category:"回应",body:"",enabled:true});admOfficialRender();admOfficialToText()};
   $("#adOfficialAddLine").onclick=()=>{admOfficialCollect();ADM_OFFICIAL.lines.push({zone:"说停用",category:"命令",body:"",enabled:true});admOfficialRender();admOfficialToText()};
   $("#adOfficialFilter").onchange=()=>{admOfficialCollect();admOfficialRender()};
-  $("#adOfficialSync").onclick=()=>{ADM_OFFICIAL.cards=admOfficialNormalize("card",parseAdCards($("#adCards").value));ADM_OFFICIAL.replies=admOfficialNormalize("reply",parseAdReplies($("#adReplies").value));ADM_OFFICIAL.lines=admOfficialNormalize("line",parseAdLines($("#adLines").value));admOfficialRender();admOfficialToText();toast("已从文本同步到表格")};
+  const syncFromText=()=>{ADM_OFFICIAL.cards=admOfficialNormalize("card",parseAdCards($("#adCards").value));ADM_OFFICIAL.replies=admOfficialNormalize("reply",parseAdReplies($("#adReplies").value));ADM_OFFICIAL.lines=admOfficialNormalize("line",parseAdLines($("#adLines").value));admOfficialRender()};
+  $("#adOfficialSync").onclick=()=>{syncFromText();admOfficialToText();toast("已从文本同步到表格")};
+  /* 文本区改动自动同步到表格（防抖），保存时不再被表格旧值静默覆盖 */
+  let ofTimer=null;
+  ["#adCards","#adReplies","#adLines"].forEach(id=>{const el=$(id);if(el)el.addEventListener("input",()=>{clearTimeout(ofTimer);ofTimer=setTimeout(syncFromText,400)})});
 }
 function setVal(id,v){const el=$(id);if(el)el.value=v==null?"":String(v)}
 let adminClicks=0,adminClickTimer=null;
@@ -2955,6 +3037,8 @@ function adminApplyPermissions(){
   $$("#adminTabs button").forEach(b=>{const p=ADM_TAB_PERM[b.dataset.tab];b.classList.toggle("hidden",!!p&&!adminCan(p))});
   const gate=(sel,p)=>{const el=$(sel);if(el)el.classList.toggle("hidden",!!p&&!adminCan(p))};
   gate("#adminSaveDraft","config.edit");
+  gate("#adLayoutSaveDraft","config.edit");
+  const layoutPub=$("#adLayoutPublish");if(layoutPub)layoutPub.classList.toggle("hidden",!(adminCan("config.edit")&&adminCan("config.publish")));
   const pubBtn=$("#adminPublish");if(pubBtn)pubBtn.classList.toggle("hidden",!(adminCan("config.edit")&&adminCan("config.publish")));
   gate("#adminRollbackBtn","config.publish");gate("#adAdminNew","system.settings");
   adminSwitchTab(S.admin.tab||"overview");
@@ -3050,7 +3134,7 @@ function collectAdminConfig(){
   const c=Object.assign({},SPRINT_DEFAULT,base.sprint||{});
   c.durationSec=clamp(+($("#adSprintDur")||{}).value||c.durationSec,5,120);c.stepSec=clamp(+($("#adSprintStep")||{}).value||c.stepSec,1,30);c.minSec=clamp(+($("#adSprintMin")||{}).value||c.minSec,5,120);c.maxSec=clamp(+($("#adSprintMax")||{}).value||c.maxSec,c.minSec,180);c.dwellBeats=clamp(+($("#adSprintDwell")||{}).value||c.dwellBeats,1,8);c.randomMode=($("#adSprintRandom")||{}).value==="uniform"?"uniform":"weighted";
   c.copies=admSprintCopies();
-  c.effects={rings:FX.sprint.layers.rings,flow:FX.sprint.layers.flow,particles:FX.sprint.layers.particles,orbit:FX.sprint.layers.orbit,copy:FX.sprint.layers.copy};
+  delete c.effects; /* 冲刺效果单源 sprintFx，不再双写 sprint.effects */
   cfg.sprintFx=JSON.parse(JSON.stringify(FX.sprint));
   cfg.sprint=c;
   cfg.style={styleId:$("#adStageStyle").value,mode:$("#adStageMode").value};
@@ -3098,7 +3182,7 @@ function adminPreviewBody(cfg,mode){
       <div class="small muted" style="margin-top:8px">抽取序列（模拟 12 条）</div><div class="spcopy-se">${sprintPickSequence(list,sp.randomMode,3,12).map((x,i)=>`<span class="spseq ${i%2?"alt":""}">${esc(x.text)}</span>`).join("")||'<span class="warnline">没有启用的文案</span>'}</div></div>`;
   }
   if(mode==="game"||mode==="spectator"){
-    const sp=!!(cfg.sprint&&cfg.sprint.effects&&cfg.sprint.effects.copy);
+    const sp=!cfg.sprintFx||!cfg.sprintFx.layers||cfg.sprintFx.layers.copy!==false;
     return `<div class="stage" id="adPvStage">
       <div class="basebg" id="adPvBase"></div>
       <div class="spot" id="adPvS1"></div><div class="spot" id="adPvS2"></div><div class="spot" id="adPvS3"></div>
@@ -3144,9 +3228,9 @@ function adminPreviewBody(cfg,mode){
   return `<div class="admin-hint">以下是本次预览使用的完整草稿配置。</div><pre class="admin-prejson">${esc(JSON.stringify(cfg,null,2))}</pre>`;
 }
 function openAdminPreview(cfg){
-  const prev=JSON.parse(JSON.stringify(S.adminConfig||{})),prevSimple=S.settings.simple;
+  const prev=JSON.parse(JSON.stringify(S.adminConfig||{}));
   applyPublicConfig(cfg);
-  modalCleanup=()=>{S.adminConfig=prev;applyPublicConfig(prev);S.settings.simple=prevSimple;S.adminPreview=null};
+  modalCleanup=()=>{S.adminConfig=prev;applyPublicConfig(prev);S.adminPreview=null};
   openModal(`<h3>发布前预览</h3>
   <div class="adm-pv-bar" id="adPvTabs">${ADMIN_PV_TABS.map(([k,l],i)=>`<button class="btn sm ${i===0?"primary":""}" data-pv="${k}">${l}</button>`).join("")}</div>
   <div class="adm-pv-bar" id="adPvDevice"><button class="btn sm primary" data-dev="desktop">桌面</button><button class="btn sm" data-dev="mobile">手机</button><button class="btn sm" id="adPvSimple">简洁模式</button><button class="btn sm" id="adPvSprintNow">立即冲刺</button></div>
@@ -3162,7 +3246,7 @@ function openAdminPreview(cfg){
 }
 function adminPreviewSet(key,value){
   const pr=S.adminPreview;if(!pr)return;pr[key]=value;
-  if(key==="simple"){S.settings.simple=!!value;$("#adPvBody").classList.toggle("simple",!!value);$("#adPvSimple").classList.toggle("primary",!!value);toast(value?"简洁模式已开":"简洁模式已关");return}
+  if(key==="simple"){$("#adPvBody").classList.toggle("simple",!!value);$("#adPvSimple").classList.toggle("primary",!!value);toast(value?"简洁模式已开":"简洁模式已关");return}
   $$("#adPvTabs button").forEach(b=>b.classList.toggle("primary",b.dataset.pv===pr.mode));
   $$("#adPvDevice [data-dev]").forEach(b=>b.classList.toggle("primary",b.dataset.dev===pr.device));
   adminRenderPreview();
@@ -3575,7 +3659,7 @@ async function openDm(pairKey){
   $("#dmConvCard").scrollIntoView({behavior:"smooth"});
 }
 function renderDmMsgs(msgs){
-  $("#dmMsgs").innerHTML=msgs.map(m=>m.kind==="invite"?`<div class="msgrow ${m.senderId===myId()?"me":""}"><div class="bub">📩 对局邀请卡<div class="invitecardmsg">想和你玩一局 · ${m.senderId===myId()?"等 TA 回应":"点下方按钮回应"}${m.senderId!==myId()?`<div style="margin-top:7px"><button class="btn sm primary" data-dminv="${esc(m.roomCode||"")}">接受，进房间</button></div>`:""}</div></div></div>`:`<div class="msgrow ${m.senderId===myId()?"me":""}"><div class="bub">${esc(m.body)}<div class="tiny" style="opacity:.65">${fmtClock(m.createdAt)}</div></div></div>`).join("");
+  $("#dmMsgs").innerHTML=msgs.length?msgs.map(m=>m.kind==="invite"?`<div class="msgrow ${m.senderId===myId()?"me":""}"><div class="bub">📩 对局邀请卡<div class="invitecardmsg">想和你玩一局 · ${m.senderId===myId()?"等 TA 回应":"点下方按钮回应"}${m.senderId!==myId()?`<div style="margin-top:7px"><button class="btn sm primary" data-dminv="${esc(m.roomCode||"")}">接受，进房间</button></div>`:""}</div></div></div>`:`<div class="msgrow ${m.senderId===myId()?"me":""}"><div class="bub">${esc(m.body)}<div class="tiny" style="opacity:.65">${fmtClock(m.createdAt)}</div></div></div>`).join(""):'<div class="emptystate">还没有私信，发第一句吧。</div>';
   $$("#dmMsgs [data-dminv]").forEach(b=>b.onclick=()=>{if(b.dataset.dminv)joinRoomSnapshot(b.dataset.dminv)});
   $("#dmMsgs").scrollTop=1e6;
 }
@@ -3958,6 +4042,7 @@ function pushChat(item){item.id=item.id||("c"+Date.now()+Math.random());S.chat.p
 function renderAllChats(){renderChat($("#wChatList"),S.chat);renderChat($("#gChatList"),S.chat);renderChat($("#setChatList"),S.chat)}
 function renderChat(el,list){
   if(!el)return;
+  if(!list||!list.length){el.innerHTML='<div class="chatmsg sys emptystate">还没有消息，打个招呼吧。</div>';return}
   el.innerHTML=list.map(m=>{
     if(m.kind==="sys")return `<div class="chatmsg sys">${esc(m.body)}<span class="tm">${fmtClock(m.at||Date.now())}</span></div>`;
     return `<div class="chatmsg ${m.me?"me":""}">${m.who?`<span class="who">${esc(m.who)}${m.role==="controller"?" · 说停":m.role==="holder"?" · 忍住":""}</span>`:""}${esc(m.body)}<span class="tm">${fmtClock(m.at||Date.now())}</span></div>`;
@@ -4129,7 +4214,7 @@ $("#wMoreBtn").onclick=()=>{
   openModal(`<h3>更多</h3>
   <div class="small" style="line-height:1.9">这间房 ${R.members?R.members.length:1}/2 · 房间码 ${esc(R.code||"")}<br>双方都能接受的范围：${R.durationRange?R.durationRange.min+"–"+R.durationRange.max+" 分钟":"—"}</div>
   <h3 style="margin-top:14px">感觉</h3>
-  ${[["beatSound","节拍声"],["tipSound","提示音"],["vibrate","跟着节拍振动"],["heartbeat","停的时候听见心跳"],["tts","把指令念出来"],["cheerFloat","观众的喝彩飘过"],["danmakuFloat","观众的弹幕飘过"],["simple","简洁版"]].map(([k,l])=>`<div class="setrow"><span>${l}</span><span class="switch"><input type="checkbox" data-wset="${k}" ${S.settings[k]?"checked":""}><i></i></span></div>`).join("")}
+  ${settingsRowsHTML("data-wset")}
   <h3 style="margin-top:14px">这一局</h3>
   <div style="display:flex;flex-direction:column;gap:9px">
     <button class="btn" id="wmWaitlist">${R.waitlistOpen?"关闭候补":"开放候补"}</button>
@@ -4137,7 +4222,7 @@ $("#wMoreBtn").onclick=()=>{
     <button class="btn" id="wmReport">举报 TA</button>
     <button class="btn danger" id="wmBlock">屏蔽 TA</button>
   </div>`,()=>{
-  $$("#modalBox [data-wset]").forEach(i=>i.onchange=()=>{S.settings[i.dataset.wset]=i.checked;saveSettings()});
+  bindSettingsRows("data-wset");
   $("#wmWaitlist").onclick=async()=>{const j=await roomAction(S.room.waitlistOpen?"waitlist.close":"waitlist.open",{});if(j.ok){closeModal();toast(S.room.waitlistOpen?"候补已关闭，队列清空":"候补已开放")}};
   $("#wmReport").onclick=async()=>{closeModal();await reportPeer("waiting")};
   $("#wmBlock").onclick=async()=>{closeModal();await blockPeer()};
@@ -4207,9 +4292,8 @@ function stageFxConfig(){
 }
 /* 平台层面的冲刺效果：方案与开关决定基础组合，玩家自己的五个开关可在其上覆盖 */
 function platformSprintLayers(){
-  const cfg=S.adminConfig||{},out=Object.assign({},SPRINT_FX_DEFAULT.layers,(cfg.sprintFx||{}).layers||{}),eff=(cfg.sprint&&cfg.sprint.effects)||{};
-  for(const k of ["rings","flow","particles","orbit","copy"])if(typeof eff[k]==="boolean")out[k]=eff[k];
-  return out;
+  const cfg=S.adminConfig||{};
+  return Object.assign({},SPRINT_FX_DEFAULT.layers,(cfg.sprintFx||{}).layers||{});
 }
 
 /* ================= 舞台动效引擎（BPM 时钟） ================= */
@@ -4697,6 +4781,11 @@ function updateSpecTexts(){
   $("#specProgTxt").textContent=Math.round(p)+"%";{const b=$("#specProgBar");if(document.body.classList.contains("ll-spec"))b.style.height=Math.min(100,p)+"%";else b.style.width=Math.min(100,p)+"%"}
   const R=S.specRoom||{};
   $("#specMeta").textContent=`已进行 ${fmtMS(G.elapsedSeconds||0)} · ${R.spectatorCount||0} 人在看`;
+  const planned=G.plannedSeconds||R.plannedSeconds||0;
+  const remain=G.endsAt?Math.max(0,(G.endsAt-Date.now()-(S.clockSkew||0))/1000):(G.remainingSeconds||0);
+  const line=$("#specLine i");
+  if(line)line.style.width=(planned?Math.min(100,Math.max(0,(1-remain/planned)*100)):0)+"%";
+  renderExtBanner();
 }
 /* ---------- 对局呈现 ---------- */
 let panelSig="";
@@ -4725,9 +4814,21 @@ function renderGameChrome(force){
     if(cont)cont.classList.toggle("on",G.bpm===100&&!stopped);
     if(fast)fast.classList.toggle("on",G.bpm>100&&!stopped);
   }
-  renderExtBanner();renderVoiceChrome();
+  renderExtBanner();renderVoiceChrome();renderQuickRow();
+}
+function renderQuickRow(){
+  const row=$("#gQuickRow");if(!row||!S.game)return;
+  const stage=S.game.stage==="停"?"stop":"run";
+  if(row.dataset.stage===stage&&row.children.length)return;
+  row.dataset.stage=stage;
+  row.innerHTML=(QUICK[stage]||[]).map(q=>`<button data-gq="${esc(q)}">${esc(q)}</button>`).join("");
+  row.querySelectorAll("[data-gq]").forEach(b=>b.onclick=async()=>{b.disabled=true;await roomAction("chat.quick",{text:b.dataset.gq});b.disabled=false});
 }
 function renderExtBanner(){
+  const specBox=$("#extBannerSpec"),specG=S.specGame;
+  if(specBox){const ser=specG&&specG.extendRequest;
+    if(ser){specBox.classList.add("open");specBox.innerHTML=`<span class="small">主控想加时 ${ser.seconds>=60?(ser.seconds/60)+" 分钟":ser.seconds+" 秒"}，等被控点头…</span>`}
+    else{specBox.classList.remove("open");specBox.innerHTML=""}}
   const G=S.game;const box=$("#extBannerGame");if(!G||!box)return;
   const er=G.extendRequest;
   if(er&&er.by!==myId()){box.classList.add("open");box.innerHTML=`<div class="row spread"><span>TA 想加时 ${er.seconds>=60?(er.seconds/60)+" 分钟":er.seconds+" 秒"}</span><span class="row"><button class="btn sm primary" id="extYes">好</button><button class="btn sm" id="extNo">不要</button></span></div>`;
@@ -4938,6 +5039,7 @@ function ebbEnd(){
 }
 function bindEbb(){
   const track=$("#ebbTrack");if(!track)return;
+  const wrap=track.closest(".ebbwrap")||track;
   if(!ebbWinBound){
     ebbWinBound=true;
     window.addEventListener("pointermove",e=>{
@@ -4948,10 +5050,13 @@ function bindEbb(){
     window.addEventListener("pointerup",ebbEnd);
     window.addEventListener("pointercancel",ebbEnd);
   }
-  track.addEventListener("pointerdown",e=>{
-    track.setPointerCapture(e.pointerId);ebbStartY=e.clientY;ebbStartT=Date.now();ebbMoved=false;ebbHolding=false;
+  wrap.addEventListener("pointerdown",e=>{
+    e.preventDefault();
+    try{wrap.setPointerCapture(e.pointerId)}catch(err){}
+    ebbStartY=e.clientY;ebbStartT=Date.now();ebbMoved=false;ebbHolding=false;
     const r=track.getBoundingClientRect();const fillTop=r.bottom-(L.progress/100)*r.height;
-    if(Math.abs(e.clientY-fillTop)<34){ebbMode="drag"}
+    /* 判定：贴近当前填充顶（±18px）=拖动推高；其余位置按住=退潮（轨道仅82px高，旧±34占83%导致按住难触发） */
+    if(Math.abs(e.clientY-fillTop)<18){ebbMode="drag"}
     else{ebbMode="hold";ebbHoldTimer=setTimeout(ebbStartHold,200)}
   });
 }
@@ -4961,8 +5066,8 @@ async function requestPause(){
 }
 /* ---------- 对局顶栏与公屏 ---------- */
 $("#gLeaveBtn").onclick=()=>leaveRoom();
-$("#gCoverBtn").onclick=()=>$("#cover").classList.add("open");
-$("#gSoundBtn").onclick=()=>{S.settings.soundOn=!S.settings.soundOn;saveSettings();if(S.settings.soundOn){sfxUnlock();tipBlip()}toast(S.settings.soundOn?"声音开 · 听不见请关掉手机静音开关":"声音关")};
+$("#gCoverBtn").onclick=coverScreen;
+$("#gSoundBtn").onclick=toggleSound;
 $("#gPauseBtn").onclick=requestPause;
 $("#gHeartBtn").onclick=async()=>{const peer=peerMember();if(!peer){toast("对方还没进来");return}const j=await api("/api/friend-identity",{method:"POST",body:{op:"heart.send",targetUserId:peer.guestId}});toast(j.ok?"心动发出去啦":j.error.message)};
 $("#gChatSend").onclick=()=>sendChat($("#gChatInput"));
@@ -4984,10 +5089,8 @@ function llMoreHTML(){
   <div class="ll-more-grid">
     ${role==="controller"&&!paused&&!verdict?`<button class="btn" data-llmore="timer">加时 · 定时</button>`:""}
     <button class="btn" data-llmore="emoji">表情和快捷语</button>
-    <button class="btn" data-llmore="heart">加心动</button>
     <button class="btn" data-llmore="settings">完整设置</button>
     <button class="btn" data-llmore="cover">遮住屏幕</button>
-    ${paused?"":`<button class="btn" data-llmore="pause">安全暂停</button>`}
   </div>${paused||verdict?"":intRow}`;
 }
 function llMoreBind(){
@@ -4998,10 +5101,8 @@ function llMoreBind(){
     if(k==="timer")proxy("#cpTimer");
     else if(k==="lines")proxy(myRole()==="controller"?"#cpLines":"#hLines");
     else if(k==="emoji")proxy("#gEmojiBtn");
-    else if(k==="heart"){closeModal();$("#gHeartBtn").click()}
     else if(k==="settings"){closeModal();openSettings()}
-    else if(k==="cover"){closeModal();$("#cover").classList.add("open")}
-    else if(k==="pause"){closeModal();requestPause()}
+    else if(k==="cover"){closeModal();coverScreen()}
   });
   $$("#modalBox [data-llint]").forEach(b=>b.onclick=async()=>{if(b.disabled)return;const j=await roomAction("intensity",{level:+b.dataset.llint});if(j.ok){$$("#modalBox [data-llint]").forEach(x=>x.classList.toggle("primary",x===b))}});
   const auto=$("#llAuto");if(auto)auto.onchange=e=>roomAction("auto_rhythm",{on:e.target.checked});
@@ -5012,7 +5113,7 @@ $("#gMoreBtn").onclick=()=>{
   <div class="small" style="line-height:1.9">房间码 ${esc(R.code||"")} · 双方都能接受的范围：${R.durationRange?R.durationRange.min+"–"+R.durationRange.max+" 分钟":"—"} · 最高强度 ${R.intensityCap??"—"} 档</div>
   ${llMoreHTML()}
   <h3 style="margin-top:14px">声音与感觉</h3>
-  ${[["beatSound","节拍声"],["tipSound","提示音"],["vibrate","跟着节拍振动"],["heartbeat","停的时候听见心跳"],["tts","把指令念出来"],["cheerFloat","观众的喝彩飘过"],["danmakuFloat","观众的弹幕飘过"],["simple","简洁版"]].map(([k,l])=>`<div class="setrow"><span>${l}</span><span class="switch"><input type="checkbox" data-gset="${k}" ${S.settings[k]?"checked":""}><i></i></span></div>`).join("")}
+  ${settingsRowsHTML("data-gset")}
   <h3 style="margin-top:14px">公开</h3>
   <div style="display:flex;flex-direction:column;gap:9px">
     <button class="btn" id="gmPublic">${R.isPublic?"结束公开":"公开这个房间"}</button>
@@ -5021,11 +5122,11 @@ $("#gMoreBtn").onclick=()=>{
     <button class="btn" id="gmWaitlist">${R.waitlistOpen?"关闭候补":"开放候补"}</button>
     <button class="btn" id="gmReport">举报 TA</button>
     <button class="btn" id="gmBlock">屏蔽 TA</button>
-    <button class="btn" id="gmPause">暂停一下（安全暂停）</button>
+    <button class="btn" id="gmPause">安全暂停</button>
     <button class="btn danger" id="gmEnd">结束这局</button>
   </div>`,()=>{
   llMoreBind();
-  $$("#modalBox [data-gset]").forEach(i=>i.onchange=()=>{S.settings[i.dataset.gset]=i.checked;saveSettings()});
+  bindSettingsRows("data-gset");
   $("#gmPublic").onclick=async()=>{const want=!S.room.isPublic;const j=await roomAction("set_public",{open:want});if(j.ok){closeModal();if(!want){S.room.isPublic=false;toast("已结束公开")}else if(S.room.isPublic)toast("已公开，观众可以在大厅旁观区进来");else toast("已发出公开请求，等 TA 也点同意才公开")}};
   $("#gmWaitlist").onclick=async()=>{const j=await roomAction(S.room.waitlistOpen?"waitlist.close":"waitlist.open",{});if(j.ok)closeModal()};
   $("#gmVoicePublic").onclick=async()=>{const active=!!(S.voice&&S.voice.publicListen&&S.voice.publicListen.active);const j=await roomAction("voice.public_listen",{agree:!active});if(j.ok){closeModal();toast(active?"公开旁听已关":"已同意公开旁听，等 TA 也同意且房间公开后生效")}};
@@ -5055,10 +5156,10 @@ function openQuickPanel(){
     const kb=Math.max(0,Math.round(window.innerHeight-vv.height-vv.offsetTop));
     document.documentElement.style.setProperty("--kb",kb+"px");
     document.body.classList.toggle("kb-open",kb>80);
-    if(kb>80&&document.body.classList.contains("ll-game"))window.scrollTo(0,0);
+    if(kb>80&&(document.body.classList.contains("ll-game")||document.body.classList.contains("ll-spec")))window.scrollTo(0,0);
   };
   vv.addEventListener("resize",upd);vv.addEventListener("scroll",upd);
-  document.addEventListener("focusin",e=>{setTimeout(upd,60);if(e.target&&(e.target.id==="dmkInput"||e.target.id==="lineCustom"))setTimeout(()=>{try{e.target.scrollIntoView({block:"center"})}catch(err){}},120)});
+  document.addEventListener("focusin",e=>{setTimeout(upd,60);if(e.target&&e.target.id==="lineCustom")setTimeout(()=>{try{e.target.scrollIntoView({block:"center"})}catch(err){}},120)});
   document.addEventListener("focusout",()=>setTimeout(upd,60));
 })();
 /* 舞台「你说 / TA 说」：按发送者路由，自己发的小字靠边，对方发的大字居中。
@@ -5342,10 +5443,10 @@ $$("#cheerTabs button").forEach(b=>b.onclick=()=>{cheerGroup=b.dataset.g||"prais
 renderCheerRow();
 $("#dmkSend").onclick=async()=>{const t=$("#dmkInput").value.trim();if(!t)return;const j=await roomAction("danmaku.send",{text:t});if(j.ok)$("#dmkInput").value=""};
 $("#dmkInput").addEventListener("keydown",e=>{if(e.key==="Enter")$("#dmkSend").click()});
-$("#specSound").onclick=function(){S.settings.soundOn=!S.settings.soundOn;saveSettings();if(S.settings.soundOn){sfxUnlock();tipBlip()}this.textContent=S.settings.soundOn?"声音开":"声音关";toast(S.settings.soundOn?"声音开 · 听不见请关掉手机静音开关":"声音关")};
-$("#specCover").onclick=()=>$("#cover").classList.add("open");
+$("#specSound").onclick=toggleSound;
+$("#specCover").onclick=coverScreen;
 $("#specSettings").onclick=()=>openSettings();
-$("#specHintSound").onchange=e=>{S.settings.tipSound=e.target.checked;saveSettings()};
+$("#specHintSound").onchange=e=>setSetting("tipSound",e.target.checked);
 $("#specWaitlist").onclick=async()=>{
   if(S.inWaitlist){const j=await roomAction("waitlist.leave",{});if(j.ok)S.inWaitlist=false}
   else{const j=await roomAction("waitlist.join",{});if(j.ok){S.inWaitlist=true;toast("已排队，有空位会通知你")}}
@@ -5517,7 +5618,9 @@ function startSolo(minM,maxM,role){
   clearInterval(SOLO.timer);
   SOLO.timer=setInterval(()=>{
     if(!SOLO.active)return;
-    if(!SOLO.stopped){SOLO.bpm=clamp(SOLO.bpm+(Math.random()*6-3),96,114);SOLO.progress=Math.min(80,SOLO.progress+(SOLO.bpm/100)*.9);SOLO.maxBpm=Math.max(SOLO.maxBpm,SOLO.bpm);SOLO.bpmSum+=SOLO.bpm;SOLO.bpmN++}
+    if(!SOLO.stopped){/* 说停方自己调的拍子不被定时器钳回；忍住方才有随机漂移 */
+      if(SOLO.role!=="controller")SOLO.bpm=clamp(SOLO.bpm+(Math.random()*6-3),40,240);
+      SOLO.progress=Math.min(80,SOLO.progress+(SOLO.bpm/100)*.9);SOLO.maxBpm=Math.max(SOLO.maxBpm,SOLO.bpm);SOLO.bpmSum+=SOLO.bpm;SOLO.bpmN++}
     else SOLO.progress=Math.max(0,SOLO.progress-3.3);
     $("#soloTimer").textContent="还剩 "+fmtMS(Math.max(0,(SOLO.endsAt-Date.now())/1000));
     const sl=$("#soloLine i");if(sl&&SOLO.planned)sl.style.width=Math.min(100,Math.max(0,(1-Math.max(0,(SOLO.endsAt-Date.now())/1000)/SOLO.planned)*100))+"%";
@@ -5546,7 +5649,7 @@ function soloNextLine(first){
 }
 $("#soloExit").onclick=()=>{SOLO.active=false;clearInterval(SOLO.timer);clearInterval(SOLO.stopTimer);show("lobby")};
 $("#soloSettings").onclick=()=>openSettings();
-$("#soloSound").onclick=function(){S.settings.soundOn=!S.settings.soundOn;saveSettings();this.textContent=S.settings.soundOn?"声音开":"声音关";toast(S.settings.soundOn?"声音开":"声音关")};
+$("#soloSound").onclick=toggleSound;
 function finishSolo(gaveUp){
   SOLO.active=false;clearInterval(SOLO.timer);clearInterval(SOLO.stopTimer);
   const used=Math.round((Date.now()-SOLO.startAt)/1000);
