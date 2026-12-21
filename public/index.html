@@ -2698,9 +2698,9 @@ function beatTick(ctx,surface){if(!S.settings.beatSound)return;ctx=ctx||{};beatC
   else if(style==="tick"){tone(accent?2100:1700,accent?2100:1700,.035,"square",.055*A*sp);noiseHit(.02,.06,5000,4200,"highpass",1)}
   else if(style==="drop"){tone(accent?980:820,320,.13,"sine",.26*A*sp);tone(1560,900,.06,"sine",.07*A,.015)}
   else{
-    tone(152,52,.17,"sine",(accent?.52:.36)*(.72+prog*.55)*(l2d?.65:1));
-    tone(880,660,.055,"triangle",(l2d?.085:.13)*(accent?1.25:1));
-    if(!l2d)tone(1950,1450,.04,"triangle",ctx.sprint?.11:.07);
+    tone(152,52,.17,"sine",(accent?.52:.36)*(.72+prog*.55));
+    tone(880,660,.055,"triangle",.13*(accent?1.25:1));
+    tone(1950,1450,.04,"triangle",ctx.sprint?.11:.07);
   }
   if(ctx.sprint&&style!=="drum")noiseHit(.08,.10,6800,4600,"highpass",.7)}
 function tipBlip(){if(S.settings.tipSound){tone(740,740,.1,"sine",.2);tone(1180,1180,.12,"sine",.16,.08)}}
@@ -2713,19 +2713,9 @@ function stopCue(){tone(392,392,.13,"sine",.17);tone(262,262,.2,"sine",.17,.13)}
 function climaxCue(){noiseHit(.7,.22,900,2600,"bandpass",1.1);
   [660,880,1175,1568].forEach((f,i)=>tone(f,f,.34,"sine",.13,i*.09));
   tone(140,50,.3,"sine",.55);tone(140,50,.3,"sine",.45,.16);tone(140,50,.36,"sine",.4,.34)}
-/* Live2D iframe 把深插/抽出/喘息/高潮事件发回父页面播放：
-   父页面已被用户点按解锁，iframe 自己在 iOS 上没手势就出不了声 */
-function l2dSfx(kind,strength){sfxCount.l2d++;const s=clamp(strength||1,.3,1.8),r=.92+Math.random()*.16;
-  if(kind==="deep"){noiseHit(.115,.52*s,1150*r,320,"bandpass",1.05);
-    tone(138,54,.15,"sine",.52*s);tone(640*r,185,.095,"sine",.24*s)}
-  else if(kind==="pull"){noiseHit(.17,.21*s,420,1180*r,"bandpass",2.3);tone(335,630*r,.14,"sine",.085*s)}
-  else if(kind==="voice"){noiseHit(.36,.105,780*r,505,"bandpass",1.35,0,.13);
-    tone(545*r,385,.3,"sine",.035,0)}
-  else if(kind==="climax"){climaxCue();
-    noiseHit(.13,.55,1200,320,"bandpass",1,.14);noiseHit(.13,.48,1100,300,"bandpass",1,.3)}
-  else if(kind==="pose"||kind==="tip")tone(520,765,.1,"triangle",.11);
-  else if(kind==="sprintOn")sprintCue(true);
-  else if(kind==="sprintOff")sprintCue(false)}
+/* Live2D 舞台音效已全关（用户只要原来的音效）：deep/pull/voice/climax/sprint/pose 均不播，
+   只留主站节拍+游戏音效。此函数保留为空操作，旧缓存 iframe 发来事件也不出声。 */
+function l2dSfx(kind,strength){}
 /* 对局状态转换音效：冲刺进出、停（心跳）、阶段变化、进度到顶 */
 const sfxPrev={};
 function sfxWatch(key,st){const p=sfxPrev[key];const now=performance.now();
@@ -2736,7 +2726,7 @@ function sfxWatch(key,st){const p=sfxPrev[key];const now=performance.now();
     else if(st.stopped&&now-(p._hb||0)>1100){heartbeat();st._hb=now}
     else if(!st.stopped&&p.stopped)tipBlip();
     else if(st.stage&&p.stage&&st.stage!==p.stage&&!st.sprint&&!p.sprint)tipBlip();
-    if((p.progress||0)<99.5&&(st.progress||0)>=99.5&&!l2dModeOf(key))climaxCue();
+    if((p.progress||0)<99.5&&(st.progress||0)>=99.5)climaxCue();
   }
   if(st._hb===undefined)st._hb=p?p._hb:0;
   sfxPrev[key]=st}
@@ -5145,12 +5135,12 @@ function l2dPost(surf,msg){
 function l2dPushFx(){
   const base=l2dStageCfg().fx;
   const fx=S.settings.simple?{master:false,frequency:false,splash:false,bubbles:false}:base;
-  Object.values(L2D_SURFACES).forEach(surf=>{if(surf.frame)l2dPost(surf,Object.assign({type:"l2d-fx",sound:!!S.settings.soundOn},fx))});
+  Object.values(L2D_SURFACES).forEach(surf=>{if(surf.frame)l2dPost(surf,Object.assign({type:"l2d-fx",sound:false},fx))});
 }
 window.__l2dPushFx=l2dPushFx;
 window.addEventListener("message",e=>{
   if(e.origin!==location.origin||!e.data)return;
-  if(e.data.type==="l2d-sfx"){if(S.settings.soundOn)l2dSfx(e.data.kind,e.data.strength);return}
+  if(e.data.type==="l2d-sfx")return; /* Live2D 音效全关，旧缓存 iframe 事件直接忽略 */
   if(e.data.type!=="l2d-ready")return;
   Object.values(L2D_SURFACES).forEach(surf=>{
     if(surf.frame&&e.source===surf.frame.contentWindow){surf.ready=true;surf.lastState="";l2dPushFx()}
