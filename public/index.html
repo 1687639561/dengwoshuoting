@@ -1403,6 +1403,86 @@ body.ll-spec #specCover{right:104px}
 body.ll-spec #view-spectator .setrow{top:calc(132px + env(safe-area-inset-top));left:12px}
 body.ll-spec #specChatList{right:128px}
 </style>
+
+<style id="ux12-20261221">
+/* ===== UX12: 1发卡动效 2震动 3临界 4对方状态 7结算仪式 8单手 9层级 10骨架空状态 12状态色 13光影 14字体 15微动效 ===== */
+:root{--ux-ease:cubic-bezier(.22,1,.36,1);--ux-state:rgba(194,75,88,.0)}
+/* 15 微动效:统一缓动+按压 */
+.btn,button,.chip,.entry,.cardrow{transition:transform .18s var(--ux-ease),background .25s var(--ux-ease),opacity .25s var(--ux-ease),box-shadow .25s var(--ux-ease)}
+.btn:active,button:active{transform:scale(.96)}
+.cardrow{animation:uxCardIn .45s var(--ux-ease) both}
+@keyframes uxCardIn{from{opacity:0;transform:rotateX(38deg) translateY(10px)}to{opacity:1;transform:none}}
+/* 14 字体层级:TA说大字冲击+数字等宽 */
+.stage-say.ta .txt{font-size:clamp(24px,7vw,34px);font-weight:800;letter-spacing:.04em;text-shadow:0 2px 18px rgba(143,29,48,.65),0 1px 4px rgba(0,0,0,.7)}
+#cpBpmNum,#ebbNum,#gTimer,#setPeak,#setLongest,#setAvg,#setUsed,.stat .n,[data-mirror-txt]{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.ux-num-pop{animation:uxNumPop .3s var(--ux-ease)}
+@keyframes uxNumPop{40%{transform:scale(1.14)}}
+/* 1 发卡飞行动效+收到入场 */
+.ux-fly{position:fixed;z-index:400;pointer-events:none;max-width:240px;padding:10px 14px;border-radius:16px;background:linear-gradient(160deg,rgba(194,75,88,.92),rgba(143,29,48,.92));color:#fff;font-weight:700;font-size:14px;box-shadow:0 14px 34px rgba(0,0,0,.45);will-change:transform,opacity}
+.stage-say.ux-in{animation:uxSayIn .55s var(--ux-ease) both}
+@keyframes uxSayIn{0%{opacity:0;transform:translateY(16px) scale(.92)}60%{opacity:1;transform:translateY(-3px) scale(1.03)}100%{opacity:1;transform:none}}
+/* 3 退潮临界:边缘泛红呼吸(叠加已有edge-glow) */
+body.ux-edge80 .edge-glow{opacity:.75!important;animation:uxEdgeBreathe 1.6s ease-in-out infinite alternate!important}
+body.ux-edge100 .edge-glow{opacity:1!important;animation:uxEdgeBreathe .8s ease-in-out infinite alternate!important}
+@keyframes uxEdgeBreathe{from{filter:brightness(.75)}to{filter:brightness(1.5)}}
+#uxVignette{position:fixed;inset:0;z-index:60;pointer-events:none;opacity:0;transition:opacity .6s var(--ux-ease);background:radial-gradient(ellipse at center,transparent 52%,rgba(143,29,48,.55) 100%)}
+body.ux-edge80 #uxVignette{opacity:.55;animation:uxVig 1.6s ease-in-out infinite alternate}
+body.ux-edge100 #uxVignette{opacity:1;animation:uxVig .8s ease-in-out infinite alternate}
+@keyframes uxVig{from{transform:scale(1)}to{transform:scale(1.04)}}
+/* 12 状态色:平静深梅/冲刺泛红/停冷蓝灰,全屏氛围层过渡 */
+#uxStateTint{position:fixed;inset:0;z-index:1;pointer-events:none;transition:background 1.2s var(--ux-ease);background:radial-gradient(120% 70% at 50% 0%,rgba(90,30,60,.20),transparent 65%)}
+body.ux-sprint #uxStateTint{background:radial-gradient(120% 80% at 50% 0%,rgba(194,40,60,.42),rgba(143,29,48,.14) 60%,transparent 78%)}
+body.ux-stop #uxStateTint{background:radial-gradient(120% 80% at 50% 0%,rgba(70,90,120,.38),rgba(50,65,90,.14) 60%,transparent 78%)}
+/* 13 舞台光影:雾气流动(父页舞台层,Live2D页另有) */
+#uxFog{position:fixed;left:0;right:0;top:0;height:52dvh;z-index:2;pointer-events:none;overflow:hidden;opacity:.5}
+#uxFog i{position:absolute;width:70vw;height:34vh;border-radius:50%;filter:blur(38px);background:radial-gradient(closest-side,rgba(232,160,174,.20),transparent);animation:uxFogDrift 14s ease-in-out infinite alternate}
+#uxFog i:nth-child(2){right:-18vw;top:16vh;background:radial-gradient(closest-side,rgba(143,29,48,.26),transparent);animation-duration:19s}
+#uxFog i:first-child{left:-18vw;top:4vh}
+@keyframes uxFogDrift{from{transform:translateX(-4vw) scale(1)}to{transform:translateX(6vw) scale(1.12)}}
+body:not(.ll-game):not(.ll-spec):not(.ll-solo) #uxFog{display:none}
+/* 4 对方状态:打字指示+断线横幅+对方退潮徽标 */
+#uxTyping{position:fixed;left:14px;bottom:calc(118px + env(safe-area-inset-bottom));z-index:90;display:none;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;background:rgba(22,7,16,.78);backdrop-filter:blur(10px);border:1px solid rgba(246,238,242,.14);color:#E8A0AE;font-size:12.5px}
+#uxTyping.on{display:flex}
+#uxTyping i{width:6px;height:6px;border-radius:50%;background:#E8A0AE;animation:uxDot 1s infinite}
+#uxTyping i:nth-child(3){animation-delay:.18s}#uxTyping i:nth-child(4){animation-delay:.36s}
+@keyframes uxDot{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+#uxPeerOff{position:fixed;top:calc(52px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:95;display:none;padding:8px 16px;border-radius:999px;background:rgba(50,65,90,.88);color:#DCE6F2;font-size:13px;font-weight:700;box-shadow:0 10px 26px rgba(0,0,0,.4)}
+#uxPeerOff.on{display:block;animation:uxSayIn .4s var(--ux-ease) both}
+/* 7 结算仪式 */
+#view-settlement.ux-ceremony .outcome{animation:uxCeremony .8s var(--ux-ease) both}
+#view-settlement.ux-ceremony .outcome .ttl{animation:uxTitleIn .9s .15s var(--ux-ease) both}
+#view-settlement.ux-ceremony section.card{animation:uxCeremony .7s var(--ux-ease) both}
+#view-settlement.ux-ceremony section.card:nth-of-type(2){animation-delay:.35s}
+#view-settlement.ux-ceremony section.card:nth-of-type(3){animation-delay:.7s}
+#view-settlement.ux-ceremony section.card:nth-of-type(4){animation-delay:1.05s}
+#view-settlement.ux-ceremony .stamp{animation:uxStamp .55s var(--ux-ease) both}
+#view-settlement.ux-ceremony .stamp:nth-child(2){animation-delay:1.25s}
+#view-settlement.ux-ceremony .stamp:nth-child(3){animation-delay:1.45s}
+#view-settlement.ux-ceremony .stamp:nth-child(4){animation-delay:1.65s}
+@keyframes uxCeremony{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
+@keyframes uxTitleIn{0%{opacity:0;transform:scale(.7);letter-spacing:.4em}100%{opacity:1;transform:none}}
+@keyframes uxStamp{0%{opacity:0;transform:scale(2.2) rotate(-14deg)}60%{opacity:1;transform:scale(.92) rotate(2deg)}100%{opacity:1;transform:none}}
+#curveCanvas.ux-replay{clip-path:inset(0 100% 0 0);transition:clip-path 1.6s var(--ux-ease)}
+#curveCanvas.ux-replay.go{clip-path:inset(0 0 0 0)}
+/* 8 单手:对局常用键拇指区放大,顶部只信息淡化 */
+body.ll-game #gMoreBtn,body.ll-game #gHeartBtn,body.ll-game #gVoiceBtn,body.ll-game #gSoundBtn{min-width:52px;min-height:52px}
+body.ll-game #cpCards,body.ll-game #hReply,body.ll-game #cpLines,body.ll-game #hLines{min-height:52px;padding:0 18px;font-size:15px}
+body.ll-game #topbar{opacity:.55}
+body.ll-game #topbar:focus-within,body.ll-game #topbar:hover{opacity:1}
+/* 9 信息层级:对局非核心淡化,悬停/触摸恢复 */
+body.ll-game #gCounters,body.ll-game #gSpecCount,body.ll-game #stageExtra{opacity:.45;transition:opacity .3s}
+body.ll-game #gCounters:hover,body.ll-game #gSpecCount:hover{opacity:1}
+/* 10 骨架屏+空状态 */
+.ux-skel{display:grid;gap:10px;padding:6px 0}
+.ux-skel i{display:block;height:52px;border-radius:16px;background:linear-gradient(100deg,rgba(246,238,242,.05) 40%,rgba(232,160,174,.16) 50%,rgba(246,238,242,.05) 60%);background-size:200% 100%;animation:uxShimmer 1.3s infinite}
+@keyframes uxShimmer{from{background-position:180% 0}to{background-position:-20% 0}}
+.ux-empty{text-align:center;padding:26px 16px;border-radius:20px;background:radial-gradient(90% 120% at 50% 0%,rgba(194,75,88,.16),rgba(246,238,242,.03));border:1px dashed rgba(232,160,174,.30);color:#D8BCC9;line-height:1.7}
+.ux-empty .ux-empty-ic{font-size:30px;display:block;margin-bottom:6px;opacity:.85}
+.ux-empty .btn{margin-top:10px}
+body.simple #uxFog,body.simple #uxVignette,body.simple .ux-fly{display:none!important}
+body.simple *{animation-duration:.01s!important}
+@media (prefers-reduced-motion:reduce){#uxFog i,#uxVignette{animation:none!important}}
+</style>
 </head>
 <body>
 <div id="bootLoading"><div class="bootring"></div><div id="bootTxt">正在进来…</div><button id="bootRetry" class="btn" style="display:none" onclick="location.reload()">等太久了，点我重试</button></div>
@@ -6117,6 +6197,124 @@ function bindLayoutManager(){
 }
 try{S.admin.token=sessionStorage.getItem("lmt-admin-token")||"";if(S.admin.token)S.admin.unlocked=true}catch(e){}
 bindAdminSecret();bindOfficialEditor();bindFxManager();bindStageManager();bindSoundManager();bindLayoutManager();boot();
+</script>
+
+<script id="ux12-js">
+(function(){
+"use strict";
+const q=s=>document.querySelector(s);
+const simple=()=>document.body.classList.contains("simple");
+/* 氛围层 */
+["uxStateTint","uxFog","uxVignette"].forEach(id=>{if(!q("#"+id)){const d=document.createElement("div");d.id=id;d.setAttribute("aria-hidden","true");if(id==="uxFog")d.innerHTML="<i></i><i></i>";document.body.appendChild(d)}});
+const typingEl=document.createElement("div");typingEl.id="uxTyping";typingEl.innerHTML="<span>TA 正在打字</span><i></i><i></i><i></i>";document.body.appendChild(typingEl);
+const offEl=document.createElement("div");offEl.id="uxPeerOff";offEl.textContent="TA 暂时离线 · 计时已冻结，等 TA 回来";document.body.appendChild(offEl);
+
+/* 1 发卡飞行动效:点发 -> 克隆卡片飞向 TA说/舞台;收到 -> 入场 */
+function flyCard(fromEl,text){
+  if(simple()||!fromEl)return;
+  const target=q("#sayTa")||q("#stageBox")||q("#bigWord");if(!target)return;
+  const a=fromEl.getBoundingClientRect(),b=target.getBoundingClientRect();
+  const el=document.createElement("div");el.className="ux-fly";el.textContent=(text||"").slice(0,42);
+  el.style.left=a.left+"px";el.style.top=a.top+"px";document.body.appendChild(el);
+  const dx=(b.left+b.width/2)-(a.left+a.width/2),dy=(b.top+b.height/2)-a.top;
+  el.animate([{transform:"translate(0,0) rotate(0deg) scale(1)",opacity:1},
+    {transform:`translate(${dx*.55}px,${dy*.55-70}px) rotate(-4deg) scale(1.06)`,opacity:1,offset:.55},
+    {transform:`translate(${dx}px,${dy}px) rotate(2deg) scale(.72)`,opacity:0}],
+    {duration:680,easing:"cubic-bezier(.22,1,.36,1)"}).onfinish=()=>el.remove();
+  setTimeout(()=>el.remove(),900);
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest&&e.target.closest("[data-send],[data-lsend]");
+  if(!b)return;
+  const row=b.closest(".cardrow");const body=row?row.querySelector(".body"):null;
+  flyCard(row||b,body?body.textContent.trim():"");
+},true);
+if(typeof stageSay==="function"){
+  const orig=stageSay;
+  window.stageSay=function(body,ev,p){
+    const r=orig(body,ev,p);
+    const spec=typeof S!=="undefined"&&S.view==="spectator";
+    const el=q(spec?(r&&r.big?"#specSayTa":"#specSayMe"):(r&&r.big?"#sayTa":"#sayMe"));
+    if(el&&!simple()){el.classList.remove("ux-in");void el.offsetWidth;el.classList.add("ux-in")}
+    return r;
+  };
+}
+/* 4 打字:发送(节流2s)+接收事件 */
+let lastTypingSent=0,typingTimer=null;
+document.addEventListener("input",e=>{
+  if(!e.target||!["gChatInput","wChatInput"].includes(e.target.id))return;
+  const now=Date.now();if(now-lastTypingSent<2000)return;lastTypingSent=now;
+  if(typeof roomAction==="function"&&typeof S!=="undefined"&&S.room)roomAction("chat.typing",{}).catch(()=>{});
+});
+window.__uxPeerTyping=function(){typingEl.classList.add("on");clearTimeout(typingTimer);typingTimer=setTimeout(()=>typingEl.classList.remove("on"),3200)};
+if(typeof applyEvent==="function"){
+  const origApply=applyEvent;
+  window.applyEvent=function(ev){
+    if(ev&&ev.type==="chat_typing"){if(typeof myId!=="function"||ev.actor!==myId())window.__uxPeerTyping();return}
+    return origApply(ev);
+  };
+}
+/* 7 结算仪式:逐项+曲线回放+称号印章 */
+if(typeof showSettlement==="function"){
+  const origShow=showSettlement;
+  window.showSettlement=function(){
+    origShow();
+    const v=q("#view-settlement");if(!v)return;
+    v.classList.remove("ux-ceremony");void v.offsetWidth;v.classList.add("ux-ceremony");
+    const cv=q("#curveCanvas");
+    if(cv&&!simple()){cv.classList.add("ux-replay");cv.classList.remove("go");requestAnimationFrame(()=>requestAnimationFrame(()=>cv.classList.add("go")))}
+    if(typeof vibrate==="function")vibrate([18,60,28]);
+  };
+}
+/* 15 数字滚动感:变化时弹跳(不改文本,不与渲染打架) */
+["#cpBpmNum","#ebbNum"].forEach(sel=>{
+  const el=q(sel);if(!el)return;let last=el.textContent;
+  new MutationObserver(()=>{if(el.textContent!==last){last=el.textContent;el.classList.remove("ux-num-pop");void el.offsetWidth;el.classList.add("ux-num-pop")}}).observe(el,{childList:true,characterData:true,subtree:true});
+});
+/* 10 骨架:加载文案换骨架条;空状态增强(画面+下一步) */
+function enhanceEmpty(root){
+  (root||document).querySelectorAll(".emptystate,.small.muted").forEach(el=>{
+    if(el.dataset.uxDone)return;const t=el.textContent.trim();
+    if(/正在/.test(t)&&t.length<24){el.dataset.uxDone="1";el.innerHTML='<div class="ux-skel"><i></i><i></i><i></i></div>';return}
+    if(/还没有|暂时没有|没有人|没有陈列/.test(t)&&t.length<60&&!el.closest("#modalBox,#view-game,#view-spectator")){
+      el.dataset.uxDone="1";
+      el.innerHTML=`<div class="ux-empty"><span class="ux-empty-ic">☾</span>${t}<br><button class="btn sm" data-ux-next>去今晚看看</button></div>`;
+      const b=el.querySelector("[data-ux-next]");
+      if(b)b.onclick=()=>{const nav=document.querySelector('[data-nav="lobby"]');if(nav)nav.click()};
+    }
+  });
+}
+enhanceEmpty(document);
+new MutationObserver(muts=>{for(const m of muts)for(const n of m.addedNodes)if(n.nodeType===1&&n.querySelector&&n.querySelector(".emptystate"))enhanceEmpty(n)}).observe(document.body,{childList:true,subtree:true});
+
+/* 2/3/4/12 状态轮询:震动强度随局势、临界心跳、状态色、断线横幅 */
+let lastBeatVib=0,lastHeart=0;
+setInterval(()=>{
+  const G=(typeof S!=="undefined")?(S.view==="spectator"?S.specGame:S.game):null;
+  const inGame=!!G&&(S.view==="game"||S.view==="spectator"||S.view==="solo");
+  const sprint=!!(G&&G.sprint&&G.sprint.active),stopped=!!(G&&G.stage==="停");
+  document.body.classList.toggle("ux-sprint",inGame&&sprint);
+  document.body.classList.toggle("ux-stop",inGame&&stopped&&!sprint);
+  let prog=0;try{prog=(typeof L!=="undefined"&&S.view==="game")?L.progress:((G&&(G.displayProgress??G.progress))||0)}catch(e){}
+  document.body.classList.toggle("ux-edge80",inGame&&prog>=80&&prog<100);
+  document.body.classList.toggle("ux-edge100",inGame&&prog>=100);
+  /* 3 临界心跳声:80+渐强,100更密更强(受声音总开关/心跳设置约束,tone内部已查) */
+  const now=Date.now();
+  if(inGame&&prog>=80&&typeof tone==="function"&&S.settings&&S.settings.heartbeat!==false){
+    const gap=prog>=100?620:950;
+    if(now-lastHeart>gap){lastHeart=now;const g=prog>=100?.5:.3;tone(64,40,.16,"sine",g);tone(56,38,.13,"sine",g*.75,.16)}
+  }
+  /* 2 震动同步强化:冲刺/临界时节拍震感加重(基础节拍震动已有;此处补强拍) */
+  if(inGame&&!stopped&&S.settings&&S.settings.vibrate&&navigator.vibrate&&(sprint||prog>=80)){
+    const bpm=sprint?240:(G.bpm||100),gap=60000/Math.max(30,bpm);
+    if(now-lastBeatVib>gap){lastBeatVib=now;try{navigator.vibrate(sprint?22:16)}catch(e){}}
+  }
+  /* 4 断线明确提示 */
+  let off=false;
+  try{const peer=(typeof peerMember==="function")?peerMember():null;off=!!(inGame&&S.view==="game"&&peer&&peer.online===false)}catch(e){}
+  offEl.classList.toggle("on",off);
+},240);
+})();
 </script>
 </body>
 </html>
