@@ -6,7 +6,7 @@
 <title>Live2D · POV — 她一个人</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { background: #17100f; color: #f3e8da; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; }
+  html, body { background: #17100f; color: #F6EEF2; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; }
   .wrap { max-width: 1120px; margin: 0 auto; padding: 14px 12px 28px; }
   h1 { font-size: 20px; font-weight: 600; letter-spacing: 1px; margin: 4px 0 2px; }
   .sub { color: #c9a98f; font-size: 13px; margin-bottom: 12px; }
@@ -77,16 +77,16 @@
   .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 14px 0 10px; }
   .controls button {
     padding: 11px 18px; border-radius: 10px; border: 1px solid #4a2c22;
-    background: #3a211a; color: #f3e8da; font-size: 15px; cursor: pointer; min-height: 44px;
+    background: #3a211a; color: #F6EEF2; font-size: 15px; cursor: pointer; min-height: 44px;
   }
-  .controls button.primary { background: #f3e8da; color: #241614; font-weight: 700; border-color: #f3e8da; }
+  .controls button.primary { background: #F6EEF2; color: #241614; font-weight: 700; border-color: #F6EEF2; }
   .controls button.on { background: #c0392b; border-color: #c0392b; }
   .slider { display: flex; align-items: center; gap: 8px; flex: 1 1 180px; min-width: 170px; }
   .slider label { font-size: 13px; color: #c9a98f; white-space: nowrap; }
-  .slider input { flex: 1; min-width: 0; accent-color: #f3e8da; }
+  .slider input { flex: 1; min-width: 0; accent-color: #F6EEF2; }
   @media (max-width: 480px) { .controls button { padding: 11px 12px; } .slider { min-width: 140px; } }
   .slider b { font-size: 13px; min-width: 52px; text-align: right; }
-  .status { font-size: 14px; color: #f3e8da; margin: 6px 0; min-height: 20px; }
+  .status { font-size: 14px; color: #F6EEF2; margin: 6px 0; min-height: 20px; }
   .arousal { height: 10px; border-radius: 6px; background: #2c1a16; overflow: hidden; }
   .arousal i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #e67e22, #c0392b); transition: width .2s linear; }
   .note { margin-top: 12px; font-size: 12px; color: #9a7a68; line-height: 1.6; }
@@ -110,6 +110,29 @@
   body.embed #btnPlay, body.embed #btnSprint, body.embed #btnFx, body.embed #btnSound,
   body.embed .slider { display: none; }
   body.embed .hint { bottom: 42px; }
+</style>
+
+<style id="ui-20261221">
+/* 与主站七屏统一：深梅/玫瑰/雾面，无奶油；舞台人物图本身不动 */
+html,body{background:#160710;color:#F6EEF2}
+.sub{color:#D8BCC9}.note{color:#9A7E8C}
+.stage{background:linear-gradient(180deg,#F7EAD9 0%,#F3DDC4 55%,#E8CFAE 100%)}
+.stage::after{content:"";position:absolute;left:0;right:0;bottom:0;height:150px;z-index:10;pointer-events:none;background:linear-gradient(180deg,transparent,#200B16 92%)}
+body.embed .stage::after{height:150px}
+.loader{background:rgba(22,7,16,.92);color:#F6EEF2}
+.loader .bar{background:rgba(246,238,242,.14)}
+.loader .bar i{background:linear-gradient(90deg,#8F1D30,#E8A0AE)}
+.loader button{border:1px solid rgba(246,238,242,.16);background:rgba(246,238,242,.07);color:#F6EEF2;border-radius:999px}
+.controls button{border:1px solid rgba(246,238,242,.16);background:rgba(246,238,242,.07);color:#F6EEF2;border-radius:999px}
+.controls button.primary{background:linear-gradient(180deg,#C24B58,#8F1D30);color:#fff;border-color:transparent;font-weight:700}
+.controls button.on{background:rgba(194,75,88,.55);border-color:transparent;color:#fff;font-weight:700}
+.slider label{color:#D8BCC9}.slider input{accent-color:#C24B58}
+.status{color:#F6EEF2}.arousal{background:rgba(246,238,242,.10)}
+.arousal i{background:linear-gradient(90deg,#8F1D30,#E8A0AE)}
+body.embed .controls{right:12px;gap:7px}
+body.embed .controls button{min-height:34px;min-width:64px;padding:0 12px;font-size:12.5px;border-radius:999px;background:rgba(22,7,16,.52);backdrop-filter:blur(10px);border:1px solid rgba(246,238,242,.18);color:#F6EEF2}
+body.embed .controls button.on{background:rgba(194,75,88,.55);border-color:transparent}
+.hint{bottom:42px;color:#F6EEF2;text-shadow:0 1px 8px rgba(0,0,0,.8);z-index:26}
 </style>
 </head>
 <body>
