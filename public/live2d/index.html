@@ -734,10 +734,10 @@ var fxOn = !reduceMotion;
 var fxCfg = { master: true, frequency: true, splash: true, bubbles: true };
 /* ================= 音效层（WebAudio 合成，无外部音频文件） =================
    深插=湿润拍击，抽出=吸吮声，高频档带喘息，高潮=水溅+升调。
-   embed 模式发事件给父页面播放（父页面已被点按解锁；iOS 下 iframe 无手势出不了声），
-   独立打开时本页合成播放，第一次点按解锁。 */
+   embed 模式（等我说停站内）音效全关：不发事件给父页面，站内只留主站原有节拍+游戏音效；
+   独立打开时本页合成播放（声音开关控制），第一次点按解锁。 */
 var sfxEmbed = new URLSearchParams(location.search).get('embed') === '1';
-var sfxOn = true, sfxParentSound = true;
+var sfxOn = true, sfxParentSound = false; /* 站内嵌入恒关，不受父页面 sound 下发影响 */
 try { sfxOn = localStorage.getItem('l2d-sound') !== '0'; } catch (e) {}
 var sfxAC = null, sfxMaster = null, sfxNoiseBuf = null;
 function sfxCtx() {
@@ -799,11 +799,7 @@ function sfxPlayLocal(kind, strength) {
   else if (kind === 'sprintOff') sfxTone(520, 175, .42, 'sine', .13);
 }
 function sfxEmit(kind, strength) {
-  if (sfxEmbed) {
-    if (sfxParentSound && window.parent !== window)
-      window.parent.postMessage({ type: 'l2d-sfx', kind: kind, strength: strength || 1 }, location.origin);
-    return;
-  }
+  if (sfxEmbed) return; /* 站内嵌入：deep/pull/voice/climax/sprint/pose 全关，只留主站原音效 */
   if (sfxOn) sfxPlayLocal(kind, strength);
 }
 window.__l2dSfx = { emit: sfxEmit, state: function () { return sfxAC ? sfxAC.state : 'none'; } };
@@ -2520,7 +2516,7 @@ window.__live2d = {
   var ext = { stopped: false, progress: 0, climaxArmed: true };
   window.__L2D_EXT = ext;
   function applyFx(m) {
-    if (typeof m.sound === 'boolean') sfxParentSound = m.sound;
+    sfxParentSound = false; /* 站内嵌入音效恒关，忽略父页面 sound 下发 */
     fxCfg.master = m.master !== false;
     fxCfg.frequency = m.frequency !== false;
     fxCfg.splash = m.splash !== false;
