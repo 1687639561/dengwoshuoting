@@ -1499,6 +1499,33 @@ body.ll-spec .saymod{max-width:min(60%,235px)}
 .modal.low .cardrow{padding:8px 10px}
 .modal.low .x{width:32px;height:32px}
 @media(min-width:700px){.modal.low{align-items:flex-end}.modal.low .box{border-radius:20px 20px 0 0}}
+/* fix3 2026-12-21: TA说/你说同显、无背景、再缩小不遮舞台；说一句面板防重叠 */
+.saymod,body.ll-game .saymod,body.ll-spec .saymod,.stage.live2d-mode .saymod{display:flex!important;flex-direction:column;align-items:flex-start;gap:0;left:10px;top:84px;bottom:auto;width:min(52%,205px);max-width:min(52%,205px);padding:0;background:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border:none!important;box-shadow:none!important;border-radius:0}
+.saymod:not(:has(.stage-say.show)){display:flex!important}
+.saymod .stage-say,body.ll-game .saymod .stage-say.me,body.ll-game .saymod .stage-say.ta{display:block!important;opacity:1!important;position:static;background:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;padding:0!important;border:none!important;border-radius:0!important;box-shadow:none!important;min-height:16px;line-height:1.25;max-width:none!important;width:auto!important;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 6px rgba(0,0,0,.9),0 0 12px rgba(0,0,0,.55)}
+.saymod .stage-say .who{display:inline!important;font-size:9px;letter-spacing:1px;margin:0 4px 0 0!important}
+.saymod .stage-say .txt{display:inline!important}
+.saymod .stage-say.ta .txt,body.ll-game .saymod .stage-say.ta .txt{font-size:12.5px;font-weight:700;line-height:1.25}
+.saymod .stage-say.me .txt,body.ll-game .saymod .stage-say.me .txt{font-size:11.5px;line-height:1.25}
+.saymod .stage-say .txt:empty::after{content:"—";opacity:.55}
+#stageBox.live2d-mode .saymod,#specStage.live2d-mode .saymod{color:#3d0f20}
+#stageBox.live2d-mode .saymod .stage-say,#specStage.live2d-mode .saymod .stage-say{text-shadow:0 1px 8px rgba(255,248,240,.95),0 0 3px rgba(255,248,240,.9)}
+#stageBox.live2d-mode .saymod .who,#specStage.live2d-mode .saymod .who{color:#8f1d30!important}
+#stageBox.live2d-mode .saymod .txt,#specStage.live2d-mode .saymod .txt{color:#3d0f20!important}
+.modal.low .box{position:relative;background:#160710!important;backdrop-filter:none!important}
+.modal.low #lineGrid{flex:0 1 124px!important}
+.modal.low .box>*{flex:none;min-height:0}
+.modal.low .box h3{padding-right:42px}
+.modal.low .box .x{position:absolute;top:8px;right:10px;float:none;z-index:2}
+.modal.low .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.modal.low .tabs::-webkit-scrollbar{display:none}
+.modal.low .tabs button{flex:none;min-height:36px;padding:5px 12px;white-space:nowrap}
+.modal.low #cardGrid,.modal.low #replyGrid,.modal.low #lineGrid{flex:1 1 auto;min-height:64px}
+.modal.low label.f{margin:7px 0 4px}
+.modal.low .row{min-height:0;flex-wrap:nowrap}
+.modal.low #lineCustom{min-width:0}
+.modal.low .cardrow .body{min-width:0;overflow-wrap:anywhere}
+.modal.low .cardrow .btn{flex:none}
 </style>
 </head>
 <body>
@@ -5756,7 +5783,7 @@ async function openLinePanel(role){
   <div class="tabs" id="lineTabs">${cats.map(c=>`<button data-v="${esc(c)}" class="${c===cur?"on":""}">${esc(c)}</button>`).join("")}</div>
   <div id="lineGrid" style="max-height:36vh;overflow-y:auto"></div>
   <label class="f">自己写一句（只有 TA 看得到）</label>
-  <div class="row"><input class="input grow" id="lineCustom" maxlength="48" placeholder="写一句…"><button class="btn" id="lineSave">存进分类</button><button class="btn primary" id="lineSendCustom">发</button></div>
+  <div class="row"><input class="input grow" id="lineCustom" maxlength="48" placeholder="写一句…"><button class="btn primary" id="lineSendCustom">发</button></div>
   <div class="row" style="margin-top:9px"><button class="btn sm" id="lineImport2">输入说一句码</button><button class="btn sm ghost" id="lineShuffle">换一换</button></div>`,()=>{
   const grid=$("#lineGrid");
   function draw(){const list=lines.filter(x=>(x.category||"撩一下")===cur);grid.innerHTML=list.length?list.map(x=>`<div class="cardrow"><div class="body">${esc(x.body)}</div><button class="btn sm" data-lsend="${esc(x.body)}">发</button></div>`).join(""):`<div class="small muted">这一类还没有句子。</div>`;
@@ -5764,18 +5791,6 @@ async function openLinePanel(role){
   $$("#lineTabs button").forEach(b=>b.onclick=()=>{cur=b.dataset.v;$$("#lineTabs button").forEach(x=>x.classList.toggle("on",x===b));draw()});
   draw();
   $("#lineSendCustom").onclick=async()=>{const t=$("#lineCustom").value.trim();if(!t)return;const j=await roomAction("line.send",{customText:t});if(j.ok){localSay(t);$("#lineCustom").value=""}};
-  $("#lineSave").onclick=async()=>{
-    const t=$("#lineCustom").value.trim();if(!t){toast("先写一句再存");return}
-    const item={zone,category:cur||"撩一下",body:t};
-    const j=await api("/api/decks?type=line&sort=mine");
-    const mine=j.ok?((j.data.decks||j.data.list||[]).filter(d=>d.isMine)):[];
-    if(mine.length){
-      const d=await getDeck(mine[0].id);
-      if(d){const items=(d.items||[]).concat([Object.assign({id:"local-"+uuid().slice(0,8)},item)]);const sj=await saveDeck(Object.assign({},d,{items}));if(sj.ok){toast("已存进你的句集「"+(d.name||"")+"」");$("#lineCustom").value=""}return}
-    }
-    const cj=await api("/api/decks",{method:"POST",body:{type:"line",name:"我的说一句",items:[item],tags:[]}});
-    if(cj.ok){decksChanged();toast("已建句集并存好这句");$("#lineCustom").value=""}else toast((cj.error&&cj.error.message)||"存句没成功");
-  };
   $("#lineImport2").onclick=()=>{closeModal();importDeck("line")};
   $("#lineShuffle").onclick=()=>{lines.sort(()=>Math.random()-.5);draw()};
   },{low:true});
