@@ -21,11 +21,11 @@ const store = require('./store');
 const PORT = Number(process.env.PORT) || 8787;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const db = store.db;
-const { uid, randomCode, pairKeyOf } = store;
+const { uid, randomCode } = store;
 
 /* ==================================================================== config */
 
-const CFG = {
+const CFG_DEFAULTS = {
   tickMs: 100,
   sampleMs: 1000,
   countdownMs: 3000,
@@ -34,36 +34,17 @@ const CFG = {
   settledRetentionMs: 10 * 60000,
   matchTimeoutMs: 60000,
   waitlistConfirmMs: 30000,
-  // Progress model (游戏规则 §4.2): dp/dt = k(bpm) * durationScale * sqrt(80 - p)  [%/s]
-  // k anchors at 120-minute games: k(55)=0.13, k(100)=0.20.
-  // [interpretation] k interpolation: single power law through both anchors,
-  //   exponent = ln(0.20/0.13)/ln(100/55) ≈ 0.72, so k(bpm) = 0.13 * (bpm/55)^0.72.
-  kAnchorBpm: 55,
-  kAnchor: 0.13,
-  kExponent: 0.72,
-  // [interpretation] duration scale: sqrt(clamp(120/plannedMinutes, 1, 3)) — short games faster.
-  durationScaleCap: 3,
   drainRate: 3.3,              // %/s stop-phase drain above 20% (游戏规则 §4.3)
   ebbRate: 8,                  // %/s holder hold-to-ebb (80% -> 0 in ~10s)
   ebbDecay: 0.5,               // %/s slow self-decrease when untouched; no self-rise, sprint does not accelerate
-  sprintRateBase: 3.0,         // %/s at sprint start, growing to sprintRateMax
-  sprintRateMax: 4.2,
   expBase: 8, expPerSecondDivisor: 9, expPerHold: 4, expPerSprint: 3, expAllowedBonus: 5, expCap: 80,
 };
+const CFG = Object.assign({}, CFG_DEFAULTS);
 
-function kFor(bpm, plannedSeconds) {
-  const k = CFG.kAnchor * Math.pow(Math.max(30, Math.min(320, bpm)) / CFG.kAnchorBpm, CFG.kExponent);
-  const plannedMinutes = Math.max(1, plannedSeconds / 60);
-  const scale = Math.sqrt(Math.min(CFG.durationScaleCap, Math.max(1, 120 / plannedMinutes)));
-  return k * scale;
-}
 function drainRate(p) {
   if (p >= 20) return CFG.drainRate;
   if (p <= 0) return 0;
   return CFG.drainRate * Math.sqrt(p / 20); // easing tail: 80 -> 0 in ~29s total
-}
-function sprintRate(p) {
-  return Math.min(CFG.sprintRateMax, CFG.sprintRateBase + 0.03 * p);
 }
 
 /** Speed label tiers (游戏规则 §3.2). */
@@ -90,7 +71,18 @@ function filtered(text) {
   if (text == null) return false;
   const t = String(text);
   if (CONTACT_RE.test(t)) return true;
-  return BANNED_WORDS.some((w) => t.includes(w));
+  if (BANNED_WORDS.some((w) => t.includes(w))) return true;
+  // 归一化后再匹配：去空格/标点/零宽、全角转半角，堵「约 炮」「约.炮」式绕过（S10）
+  const norm = t.normalize('NFKC').replace(/[\s\u200b-\u200f\ufeff·・.。\-_*~|/\\]+/g, '');
+  if (norm !== t) {
+    if (CONTACT_RE.test(norm)) return true;
+    if (BANNED_WORDS.some((w) => norm.includes(w))) return true;
+  }
+  return false;
+}
+function featureOn(name) {
+  const f = (db.config && db.config.features) || {};
+  return f[name] !== false;
 }
 function validNickname(name) {
   if (typeof name !== 'string') return false;
@@ -106,9 +98,7 @@ const CFG_RULE_RANGES = {
   reconnectGraceMs: [10000, 600000], waitingTtlMs: [60000, 7200000],
   settledRetentionMs: [0, 3600000], matchTimeoutMs: [10000, 600000],
   waitlistConfirmMs: [5000, 120000],
-  kAnchorBpm: [30, 100], kAnchor: [0.01, 1], kExponent: [0.1, 3], durationScaleCap: [1, 10],
   drainRate: [0.1, 50], ebbRate: [0.1, 100], ebbDecay: [0, 10],
-  sprintRateBase: [0.1, 20], sprintRateMax: [0.1, 30],
   expBase: [0, 200], expPerSecondDivisor: [1, 120], expPerHold: [0, 50],
   expPerSprint: [0, 50], expAllowedBonus: [0, 50], expCap: [1, 1000],
 };
@@ -116,46 +106,104 @@ const CFG_RULE_RANGES = {
 function applyRuntimeConfig() {
   const cfg = db.config || {};
   const rules = cfg.rules || {};
+  const prevTickMs = CFG.tickMs;
+  // 先重置到默认再套用：删 rule/回滚能真正回滚运行时（M13）
+  Object.assign(CFG, CFG_DEFAULTS);
   for (const [key, range] of Object.entries(CFG_RULE_RANGES)) {
     if (rules[key] == null) continue;
     const n = Number(rules[key]);
     if (Number.isFinite(n)) CFG[key] = Math.min(range[1], Math.max(range[0], n));
   }
-  if (Array.isArray(cfg.titles) && cfg.titles.length) store.setTitles(cfg.titles);
+  if (CFG.tickMs !== prevTickMs && tickTimer) restartTickTimer();
+  if (Array.isArray(cfg.titles) && cfg.titles.length && store.setTitles(cfg.titles)) {
+    let changed = false;
+    for (const g of db.guests) {
+      const lv = store.titleForExp(g.expTotal || 0).level;
+      if (g.titleLevel !== lv) { g.titleLevel = lv; changed = true; }
+    }
+    if (changed) store.save();
+  }
   const sensitive = cfg.sensitive || {};
-  if (typeof sensitive.contactRe === 'string' && sensitive.contactRe) {
-    try { CONTACT_RE = new RegExp(sensitive.contactRe, 'i'); } catch (e) { /* keep previous regex */ }
+  if (typeof sensitive.contactRe === 'string') {
+    if (!sensitive.contactRe) CONTACT_RE = /(?!)/; // 清空 = 不再拦联系方式（B4）
+    else {
+      try { CONTACT_RE = new RegExp(sensitive.contactRe, 'i'); }
+      catch (e) { console.error('[config] sensitive.contactRe 非法正则，保留旧值：' + e.message); }
+    }
   }
   if (Array.isArray(sensitive.bannedWords)) {
-    const words = sensitive.bannedWords.map(String).filter(Boolean);
-    if (words.length) BANNED_WORDS = words;
+    BANNED_WORDS = sensitive.bannedWords.map(String).filter(Boolean); // 空数组 = 清空（B4）
   }
 }
+let tickTimer = null;
 applyRuntimeConfig();
 
 /* ==================================================================== http plumbing */
 
+/** 真实客户端 IP：Render 反代后取 x-forwarded-for 首段，限流/审计不再全站共享（S7/M11） */
+function clientIp(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return xff || (req.socket && req.socket.remoteAddress) || '';
+}
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  // 同源 Live2D iframe 可嵌，外部站点不能套壳；内联脚本决定 CSP 只能先 Report-Only 摸底
+  'Content-Security-Policy': "frame-ancestors 'self'",
+  'Content-Security-Policy-Report-Only':
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+    "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; " +
+    "font-src 'self' data:; object-src 'none'; base-uri 'self'",
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+};
+
 function readBody(req) {
-  return new Promise((resolve) => {
+  // 同一请求重复调用返回同一 Promise，根治两次 readBody 挂死（H1）
+  if (req._bodyPromise) return req._bodyPromise;
+  req._bodyPromise = new Promise((resolve) => {
     const chunks = [];
     let size = 0;
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
+    const timer = setTimeout(() => finish(null), 15000); // 慢速请求不长期占连接
+    if (timer.unref) timer.unref();
     req.on('data', (c) => {
       size += c.length;
-      if (size > 2 * 1024 * 1024) { req.destroy(); resolve(null); return; }
+      if (size > 2 * 1024 * 1024) { finish(null); req.destroy(); return; }
       chunks.push(c);
     });
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
-      if (!raw) return resolve({});
-      try { resolve(JSON.parse(raw)); }
-      catch (e) { resolve(null); } // sendBeacon posts JSON as text/plain — same parse path
+      if (!raw) return finish({});
+      try {
+        const parsed = JSON.parse(raw);
+        finish(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null);
+      } catch (e) { finish(null); } // sendBeacon posts JSON as text/plain — same parse path
     });
-    req.on('error', () => resolve(null));
+    req.on('error', () => finish(null));
+    req.on('aborted', () => finish(null));
   });
+  return req._bodyPromise;
 }
+const HTTP_STATUS_BY_CODE = {
+  UNAUTHORIZED: 401, ADULT_REQUIRED: 401, ADMIN_LOGIN_FAILED: 401, RECOVERY_FAILED: 401,
+  FORBIDDEN: 403, ROLE_FORBIDDEN: 403, BLOCKED: 403, USER_BANNED: 403, USER_MUTED: 403,
+  CONSENT_REQUIRED: 403, MAINTENANCE: 503, REGISTRATION_PAUSED: 403, MATCHING_PAUSED: 403,
+  RATE_LIMITED: 429,
+  ROOM_NOT_FOUND: 404, TARGET_NOT_FOUND: 404, SHARE_CODE_NOT_FOUND: 404, CARD_NOT_AVAILABLE: 404,
+  LINE_NOT_AVAILABLE: 404, NO_PENDING_EXTEND: 404, NO_GRANT: 404,
+  INTERNAL: 500,
+};
 function sendJson(res, obj) {
   const body = JSON.stringify(obj);
-  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+  // 信封不变（前端判 j.ok），状态码按错误码映射（S9）；前端 api() 不看状态码，已核
+  let status = 200;
+  if (obj && obj.ok === false && obj.error && obj.error.code) {
+    status = HTTP_STATUS_BY_CODE[obj.error.code] || 400;
+  }
+  res.writeHead(status, Object.assign(
+    { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    SECURITY_HEADERS));
   res.end(body);
 }
 function ok(res, data, extra) {
@@ -196,6 +244,9 @@ function rateLimited(key, limit, windowMs) {
   const arr = (rlBuckets.get(key) || []).filter((t) => now - t < windowMs);
   arr.push(now);
   rlBuckets.set(key, arr);
+  if (rlBuckets.size > 5000) { // 防内存只增不删
+    for (const [k, v] of rlBuckets) if (!v.length || now - v[v.length - 1] > 3600000) rlBuckets.delete(k);
+  }
   return arr.length > limit;
 }
 
@@ -204,8 +255,37 @@ function rateLimited(key, limit, windowMs) {
 function authGuest(req) {
   const key = req.headers['x-guest-key'];
   const g = store.guestByKey(key);
-  if (g) { g.lastSeenAt = Date.now(); }
+  if (g) {
+    const wasOffline = !g.lastSeenAt || Date.now() - g.lastSeenAt > 5 * 60000;
+    g.lastSeenAt = Date.now();
+    if (wasOffline) notifyHeartsOnline(g);
+  }
   return g;
+}
+/** notifyHearts 执行：离线>5min 后上线，给已成为好友的心动对象发一条上线私信（1 小时内同对只发一次）。 */
+function notifyHeartsOnline(g) {
+  try {
+    const prof = db.profiles[g.id];
+    const prefs = (prof && prof.preferences) || {};
+    if (prefs.notifyHearts === false) return;
+    const now = Date.now();
+    let sent = false;
+    for (const h of db.hearts) {
+      if (h.state !== 'accepted') continue;
+      const otherId = h.fromUserId === g.id ? h.toUserId : h.toUserId === g.id ? h.fromUserId : null;
+      if (!otherId || store.isBlockedEitherWay(g.id, otherId)) continue;
+      const pairKey = store.pairKeyOf(g.id, otherId);
+      const recent = db.dms.some((m) => m.pairKey === pairKey && m.kind === 'online_notice'
+        && m.senderId === g.id && now - m.createdAt < 3600000);
+      if (recent) continue;
+      db.dms.push({
+        id: uid('dm'), pairKey, senderId: g.id, kind: 'online_notice',
+        body: '我上线了，今晚也在。', createdAt: now, readAt: null,
+      });
+      sent = true;
+    }
+    if (sent) store.save();
+  } catch (e) { console.error('[notifyHearts]', e && e.message); }
 }
 function requireGuest(req, res) {
   const g = authGuest(req);
@@ -229,37 +309,45 @@ const MIME = {
   '.ico': 'image/x-icon', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
 };
 function serveStatic(req, res, urlPath) {
-  let rel = decodeURIComponent(urlPath);
+  let rel;
+  try { rel = decodeURIComponent(urlPath); } catch (e) { rel = urlPath; }
   if (rel === '/' || rel === '') rel = '/index.html';
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
-  if (!file.startsWith(PUBLIC_DIR) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+  // 分隔符边界 + 符号链接真实路径双查，堵 public* 兄弟目录穿越（H12/S12）
+  let real = null;
+  try { real = fs.realpathSync(file); } catch (e) { real = null; }
+  const publicReal = (() => { try { return fs.realpathSync(PUBLIC_DIR); } catch (e) { return PUBLIC_DIR; } })();
+  if (!real || !(real === publicReal || real.startsWith(publicReal + path.sep))
+      || !fs.statSync(real).isFile()) {
+    res.writeHead(404, Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, SECURITY_HEADERS));
     res.end('not found');
     return;
   }
-  const ext = path.extname(file).toLowerCase();
-  const st = fs.statSync(file);
+  const ext = path.extname(real).toLowerCase();
+  const st = fs.statSync(real);
   const etag = '"' + st.size + '-' + Math.floor(st.mtimeMs) + '"';
   /* html/js/css 必须协商缓存：否则手机浏览器拿旧版 index.html，新功能/音效永远不生效 */
   const cache = ext === '.html' ? 'no-store, must-revalidate'
     : ['.js', '.css', '.json'].includes(ext)
-    ? 'no-cache, must-revalidate' : 'public, max-age=86400';
-  const headers = {
+    ? 'no-cache, must-revalidate' : 'public, max-age=3600';
+  const headers = Object.assign({
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Cache-Control': cache, ETag: etag,
     'Last-Modified': st.mtime.toUTCString(),
-  };
+  }, SECURITY_HEADERS);
   if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); res.end(); return; }
   res.writeHead(200, headers);
-  fs.createReadStream(file).pipe(res);
+  const stream = fs.createReadStream(real);
+  stream.on('error', () => { if (!res.headersSent) res.writeHead(404, headers); res.end(); });
+  stream.pipe(res);
 }
 
 /* ==================================================================== rooms & games */
 
-let roomCounter = 0;
 function newRoomCode() {
   let code;
   do { code = randomCode(6); } while (store.rooms.has(code));
+  if (store.issuedCodes.size > 10000) store.issuedCodes.clear();
   store.issuedCodes.add(code);
   return code;
 }
@@ -270,7 +358,10 @@ function createRoom(opts) {
     code: newRoomCode(),
     name: '',
     hostUserId: opts.hostUserId,
-    mode: opts.mode || 'duo', // 'duo' | 'solo' | 'match'
+    mode: opts.mode || 'duo', // 'duo' | 'match'（solo 为前端本地练习，服务端不建房）
+    mood: ['gentle', 'normal', 'hard'].includes(opts.mood) ? opts.mood : 'normal',
+    intensityCap: Number.isFinite(Number(opts.intensityCap))
+      ? Math.max(0, Math.min(5, Math.round(Number(opts.intensityCap)))) : 5,
     isPublic: false,
     publicConsent: {},
     durationRange: { min: opts.durationMin, max: opts.durationMax }, // minutes (intersection snapshot)
@@ -292,6 +383,7 @@ function createRoom(opts) {
       participants: {}, // guestId -> { micMuted, deafened, netQuality, latencyMs }
       publicListen: { controllerAgreed: false, holderAgreed: false, active: false, pendingBy: null },
     },
+    swapRequest: null, // { by, at } 换角色请求（等待对方同意）
     game: null,
     chatLog: [],        // room public screen, kept across games in this room
     chatArchived: 0,
@@ -302,8 +394,6 @@ function createRoom(opts) {
     countdownEndsAt: 0,
   };
   store.rooms.set(room.code, room);
-  // archive header
-  db.roomsArchive = db.roomsArchive || [];
   return room;
 }
 
@@ -354,7 +444,8 @@ function emit(room, type, actor, payload, opts) {
   room.events.push(ev);
   if (room.events.length > 2000) room.events.splice(0, room.events.length - 2000);
   const g = room.game;
-  if (g && !g.settledFlag) {
+  // trail 只留结算需要的事件：语音 SDP/ICE 与每秒采样不落库（M4）
+  if (g && !g.settledFlag && type !== 'voice_signal' && type !== 'progress_sample' && g.trail.length < 2000) {
     g.trail.push({ tOffsetMs: Date.now() - g.startedAt, type, payload: ev.payload });
   }
   return ev;
@@ -369,6 +460,7 @@ function eventsFor(room, viewerId, viewerRole, sinceSeq) {
     .filter((ev) => {
       if (ev._aud === 'all') return true;
       if (ev._aud === 'members') return viewerRole === 'controller' || viewerRole === 'holder' || viewerRole === 'solo';
+      if (ev._aud === 'spectators') return viewerRole === 'spectator';
       return ev._aud === viewerId; // directed
     })
     .map(publicEvent);
@@ -382,7 +474,7 @@ function newGame(room) {
     gameId: uid('g'),
     startedAt: now,
     endsAt: now + room.plannedSeconds * 1000,
-    bpm: 55,
+    bpm: room.mood === 'gentle' ? 45 : room.mood === 'hard' ? 100 : 55,
     intensity: 0,
     autoRhythm: false,
     auto: null,          // { nextAt, step } auto-rhythm program state
@@ -465,7 +557,7 @@ function memberView(m, spectatorView) {
 
 function buildSnapshot(room, viewerId) {
   const role = roleOf(room, viewerId);
-  const spectatorView = role === 'spectator';
+  const spectatorView = role === 'spectator' || !role; // 非成员一律按旁观裁剪（H6）
   const g = room.game;
   const now = Date.now();
   const snap = {
@@ -478,6 +570,11 @@ function buildSnapshot(room, viewerId) {
       phase: room.phase,
       mode: room.mode,
       plannedSeconds: room.plannedSeconds,
+      mood: room.mood || 'normal',
+      intensityCap: room.intensityCap != null ? room.intensityCap : 5,
+      waitlistOffer: room.waitlistOffer && room.waitlistOffer.guestId === viewerId
+        ? { role: room.waitlistOffer.role, expiresAt: room.waitlistOffer.expiresAt } : null,
+      rematch: { accepted: g && g.rematchAccept ? Object.keys(g.rematchAccept).filter((k) => g.rematchAccept[k]) : [] },
       durationRange: { min: room.durationRange.min, max: room.durationRange.max },
       members: room.members.map((m) => memberView(m, spectatorView)),
       spectatorCount: room.spectators.length,
@@ -486,13 +583,20 @@ function buildSnapshot(room, viewerId) {
       yourRole: role,
     },
     game: null,
-    voice: {
+    voice: spectatorView ? {
+      state: room.voice.state,
+      requestedBy: null,
+      participants: {},
+      publicListen: room.voice.publicListen,
+    } : {
       state: room.voice.state,
       requestedBy: room.voice.requestedBy,
       participants: room.voice.participants,
       publicListen: room.voice.publicListen,
     },
-    recentChat: room.chatLog.slice(-30),
+    swapRequest: room.swapRequest ? { by: spectatorView ? null : room.swapRequest.by, at: room.swapRequest.at } : null,
+    recentChat: room.chatLog.slice(-30).map((m) => spectatorView
+      ? Object.assign({}, m, { senderId: null }) : m),
   };
   if (g) {
     snap.game = {
@@ -589,9 +693,17 @@ const STAMPS = [
   { id: 'full_time', cat: '日常', tier: '夜', test: (s) => s.reachedVerdict },
 ];
 
+const STAMP_NAMES = {
+  first_duo: '第一次两个人', first_solo: '第一次一个人', hold_1: '忍住一次',
+  hold_3: '忍住三次', hold_long_60: '长忍一分钟', ending_allowed: '被准许',
+  ending_denied: '被拒绝', ending_in_game: '局中准许', long_30min: '半小时长局',
+  peak_80: '冲到八成', peak_90: '冲到九成', sprint_done: '完成冲刺', full_time: '打满全场',
+};
 function settle(room, ending) {
   const g = room.game;
   if (!g || g.settledFlag) return null;
+  // 倒计时阶段结束不结算不发奖，堵建房即退刷经验（H9）
+  if (room.phase === 'countdown') { dissolve(room, 'ended'); return null; }
   g.settledFlag = true;
   const now = Date.now();
   if (g.stopStartedAt) {
@@ -606,18 +718,23 @@ function settle(room, ending) {
   if (g.bpm > maxBpm && room.phase !== 'stopped') maxBpm = Math.max(maxBpm, g.sprint ? 240 : g.bpm);
   const eventBonus = CFG.expPerHold * g.counters.heldCount + CFG.expPerSprint * g.sprintCompleted +
     (ending === 'allowed' || ending === 'in_game_allowed' ? CFG.expAllowedBonus : 0);
-  const exp = Math.max(0, Math.min(CFG.expCap, Math.round(CFG.expBase + actualSeconds / CFG.expPerSecondDivisor + eventBonus)));
+  // 极短局（<30 秒且无事件）不发经验，防循环刷（H9）
+  const exp = (actualSeconds < 30 && eventBonus <= 0) ? 0
+    : Math.max(0, Math.min(CFG.expCap, Math.round(CFG.expBase + actualSeconds / CFG.expPerSecondDivisor + eventBonus)));
 
   const isSolo = room.mode === 'solo';
   const controller = room.members.find((m) => m.role === 'controller' || m.role === 'solo');
   const holder = room.members.find((m) => m.role === 'holder') || controller;
+  const messageCount = Math.max(0, room.chatLog.length - (g.chatStartIndex || 0));
   const record = {
     id: g.gameId,
+    gameId: g.gameId,
     roomCode: room.code,
     controllerId: controller ? controller.guestId : null,
     holderId: holder ? holder.guestId : null,
     plannedSeconds: room.plannedSeconds,
     actualSeconds,
+    usedSeconds: actualSeconds,
     ending,
     peakProgress: round1(g.progressPeak),
     maxBpm,
@@ -626,12 +743,21 @@ function settle(room, ending) {
     stopCount: g.counters.stopCount,
     pauseCount: g.counters.pauseCount,
     almostCount: g.counters.almostCount,
+    sprintCompleted: g.sprintCompleted,
+    counters: {
+      heldCount: g.counters.heldCount, stopCount: g.counters.stopCount,
+      pauseCount: g.counters.pauseCount, almostCount: g.counters.almostCount,
+      messageCount,
+    },
     longestHoldSeconds: Math.round(g.longestHoldSeconds),
+    avgIntervalSeconds: g.counters.stopCount > 0
+      ? Math.round(actualSeconds / g.counters.stopCount) : null,
     expGranted: exp,
     boundaryReview: null,
     startedAt: g.startedAt,
     endedAt: now,
-    curve: g.sampling,
+    settledAt: now,
+    curve: g.sampling.slice(-600),
   };
   // stamps per player
   const stamps = {};
@@ -648,20 +774,44 @@ function settle(room, ending) {
   }
   record.stampsEarned = stamps;
   db.games.push(record);
-  for (const row of g.sampling) db.gameEvents.push({ gameId: g.gameId, tOffsetMs: row.tOffsetMs, type: 'sample', payload: { progress: row.progress, bpm: row.bpm, stage: row.stage } });
-  for (const row of g.trail) db.gameEvents.push({ gameId: g.gameId, tOffsetMs: row.tOffsetMs, type: row.type, payload: row.payload });
   archiveChat(room);
-  // growth (both players equal exp)
+  // growth (both players equal exp)；极短局 exp=0 时也不涨局数/连续天数
   const titles = {};
+  const titleBefore = {};
   for (const m of room.members) {
     const guest = store.guestById(m.guestId);
-    if (guest) titles[m.guestId] = store.grantGrowth(guest, exp, actualSeconds);
+    if (!guest) continue;
+    titleBefore[m.guestId] = store.titleForExp(guest.expTotal || 0);
+    titles[m.guestId] = exp > 0 ? store.grantGrowth(guest, exp, actualSeconds)
+      : store.titleForExp(guest.expTotal || 0);
   }
   record.titlesAfter = titles;
   room.phase = 'settled';
   room.game.settledRecord = record;
+  room.extendRequest = null;
   store.save();
-  emit(room, 'game_settled', null, { settlement: record }, { priority: true });
+  // 结算按成员定向下发（各自的经验/称号/印章），旁观者只拿裁剪摘要，不泄露 guestId/全曲线（M16）
+  for (const m of room.members) {
+    const mine = Object.assign({}, record, {
+      exp: {
+        gained: exp,
+        title: titles[m.guestId] ? titles[m.guestId].name : '',
+        newTitle: titles[m.guestId] ? titles[m.guestId].name : '',
+        leveledUp: !!(titles[m.guestId] && titleBefore[m.guestId]
+          && titles[m.guestId].level > titleBefore[m.guestId].level),
+      },
+      stamps: (stamps[m.guestId] || []).map((id) => ({ id, name: STAMP_NAMES[id] || id, emoji: '🌸' })),
+      achievements: (stamps[m.guestId] || []).map((id) => ({ id, name: STAMP_NAMES[id] || id })),
+    });
+    emit(room, 'game_settled', null, { settlement: mine }, { priority: true, audience: m.guestId });
+  }
+  const summary = {
+    gameId: record.gameId, ending, plannedSeconds: record.plannedSeconds,
+    usedSeconds: actualSeconds, actualSeconds, peakProgress: record.peakProgress,
+    maxBpm, avgBpm, counters: record.counters,
+    longestHoldSeconds: record.longestHoldSeconds, settledAt: now,
+  };
+  emit(room, 'game_settled', null, { settlement: summary }, { priority: true, audience: 'spectators' });
   return record;
 }
 
@@ -706,6 +856,14 @@ function startCountdown(room) {
 }
 function beginGame(room) {
   room.phase = 'playing';
+  // 倒计时不计入局时：正式开局才定 startedAt/endsAt（M15）
+  if (room.game) {
+    const now = Date.now();
+    room.game.startedAt = now;
+    room.game.endsAt = now + room.plannedSeconds * 1000;
+    room.game.lastSampleAt = now;
+    room.game.soloDriftAt = now + 4000;
+  }
   emit(room, 'phase_changed', null, { phase: 'playing' });
   emit(room, 'toast', null, { text: '开始', target: 'all' });
 }
@@ -838,6 +996,24 @@ function roomTick(room, dtMs) {
         if (now - m.lastSeenAt > CFG.reconnectGraceMs) { dissolve(room, 'peer_left'); break; }
       }
     }
+    // 等待房房主消失：宽限后解散，不再活满 TTL（低4/5）
+    if (room.phase === 'waiting' && room.members.length
+        && room.members.every((m) => now - m.lastSeenAt > CFG.reconnectGraceMs)) {
+      dissolve(room, 'peer_left');
+    }
+    // holder 断线时清 ebbActive，避免进度被永久抽干（M17）
+    if (room.game && room.game.ebbActive) {
+      const holder = room.members.find((m) => m.role === 'holder' || m.role === 'solo');
+      if (!holder || now - holder.lastSeenAt > 30000) room.game.ebbActive = false;
+    }
+    // 旁观者无心跳过期（spectatorLastSeen 由 poll/snapshot 刷新）
+    if (room.spectators.length && room.spectatorLastSeen) {
+      room.spectators = room.spectators.filter((id) => {
+        const seen = room.spectatorLastSeen[id] || room.createdAt;
+        if (now - seen > CFG.reconnectGraceMs) { room.formerSpectators[id] = room.seq; return false; }
+        return true;
+      });
+    }
     // waitlist offer expiry -> next in queue
     if (room.waitlistOffer && now > room.waitlistOffer.expiresAt) {
       const expired = room.waitlistOffer.guestId;
@@ -859,13 +1035,20 @@ function offerWaitlist(room) {
       : 'holder',
     expiresAt: Date.now() + CFG.waitlistConfirmMs,
   };
+  emit(room, 'waitlist_offer', null,
+    { role: room.waitlistOffer.role, expiresAt: room.waitlistOffer.expiresAt },
+    { audience: head, priority: true });
 }
 
-setInterval(() => {
+let lastTickAt = Date.now();
+function tickAll() {
   const now = Date.now();
+  // 用真实流逝时间积分，卡顿/休眠唤醒后口径与墙钟一致（M14）；单步上限 1s 防跳变
+  const dtMs = Math.min(1000, Math.max(0, now - lastTickAt));
+  lastTickAt = now;
   const first = reaperAt === 0;
   for (const room of store.rooms.values()) {
-    if (room.phase !== 'dissolved') roomTick(room, CFG.tickMs);
+    if (room.phase !== 'dissolved') roomTick(room, dtMs);
   }
   if (first || now - reaperAt >= 1000) {
     reaperAt = now;
@@ -880,8 +1063,21 @@ setInterval(() => {
         store.matchPool.splice(i, 1);
       }
     }
+    for (const [id, at] of poolReleased) if (now - at > 3600000) poolReleased.delete(id);
+    // createIdem 只保留近 1 小时，防内存只增
+    if (store.createIdem.size > 2000) {
+      const keys = [...store.createIdem.keys()];
+      for (const k of keys.slice(0, keys.length - 2000)) store.createIdem.delete(k);
+    }
   }
-}, CFG.tickMs);
+}
+function restartTickTimer() {
+  if (tickTimer) clearInterval(tickTimer);
+  lastTickAt = Date.now();
+  tickTimer = setInterval(tickAll, CFG.tickMs);
+  if (tickTimer.unref) tickTimer.unref();
+}
+restartTickTimer();
 const poolReleased = new Map();
 
 /* ==================================================================== room actions */
@@ -907,6 +1103,12 @@ function pushChat(room, kind, body, sender) {
     at: Date.now(),
   };
   room.chatLog.push(msg);
+  if (room.chatLog.length > 500) {
+    const drop = room.chatLog.length - 500;
+    room.chatLog.splice(0, drop);
+    room.chatArchived = Math.max(0, room.chatArchived - drop);
+    if (room.game) room.game.chatStartIndex = Math.max(0, (room.game.chatStartIndex || 0) - drop);
+  }
   emit(room, 'chat_message', sender ? sender.id : null, {
     messageId: msg.id, kind, body, sender: sender ? { guestId: sender.id, nickname: sender.nickname } : null,
   });
@@ -935,7 +1137,8 @@ actions['room.create'] = (ctx) => {
   const idemKey = guest.id + ':' + (b.clientActionId || '');
   if (b.clientActionId && store.createIdem.has(idemKey)) {
     const room = store.rooms.get(store.createIdem.get(idemKey));
-    if (room) { ctx.restData = { code: room.code, invitePath: '/?room=' + room.code, snapshot: buildSnapshot(room, guest.id) }; return; }
+    if (room && room.phase !== 'dissolved') { ctx.restData = { code: room.code, invitePath: '/?room=' + room.code, snapshot: buildSnapshot(room, guest.id) }; return; }
+    store.createIdem.delete(idemKey); // 已解散的幂等记录不复活旧房
   }
   const durationMin = Number(b.durationMin), durationMax = Number(b.durationMax);
   const plannedMinutes = Number(b.plannedMinutes);
@@ -945,17 +1148,14 @@ actions['room.create'] = (ctx) => {
   if (!Number.isFinite(plannedMinutes) || plannedMinutes < durationMin || plannedMinutes > durationMax) {
     throw { code: 'DURATION_INVALID', message: '每局时长要落在你能接受的范围内。', extra: { allowedRange: { min: durationMin, max: durationMax } } };
   }
-  const mode = b.mode === 'solo' ? 'solo' : 'duo';
+  const mode = 'duo'; // solo 是前端本地练习，不建服务端房（旧 solo 动作已删，不留假路径）
   const room = createRoom({
     hostUserId: guest.id, mode,
     durationMin, durationMax, plannedSeconds: Math.round(plannedMinutes * 60),
+    mood: b.mood, intensityCap: b.intensityCap,
   });
   room.hostRolePref = normRolePref(b.rolePref);
-  if (mode === 'solo') {
-    addMember(room, guest.id, 'solo');
-    emit(room, 'member_joined', guest.id, { guestId: guest.id, role: 'solo' });
-    checkReady(room); // solo starts countdown immediately
-  } else {
+  {
     const pref = normRolePref(b.rolePref);
     const role = pref === '说停' ? 'controller' : pref === '忍住' ? 'holder' : null;
     const m = addMember(room, guest.id, role);
@@ -985,12 +1185,19 @@ actions['join'] = (ctx) => {
   const plannedMin = Math.min(interMax, Math.max(interMin, room.plannedSeconds / 60));
   room.plannedSeconds = Math.round(plannedMin * 60);
   room.durationRange = { min: interMin, max: interMax };
+  if (Number.isFinite(Number(b.intensityCap))) {
+    room.intensityCap = Math.min(room.intensityCap != null ? room.intensityCap : 5,
+      Math.max(0, Math.min(5, Math.round(Number(b.intensityCap)))));
+  }
   // roles fixed at join
   const joinerPref = normRolePref(b.rolePref || profile.rolePref);
   const [hostRole, joinerRole] = assignRoles(host ? host.rolePref || room.hostRolePref || '都可以' : '都可以', joinerPref);
   if (host) host.role = hostRole;
   const m = addMember(room, guest.id, joinerRole);
   m.rolePref = joinerPref;
+  // 成员变更后公开同意失效，新成员未同意前不被旁观（M18）
+  room.isPublic = false;
+  room.publicConsent = {};
   // a player is no longer a spectator
   room.spectators = room.spectators.filter((x) => x !== guest.id);
   emit(room, 'member_joined', guest.id, { guestId: guest.id, role: joinerRole });
@@ -1003,7 +1210,18 @@ actions['spectate'] = (ctx) => {
   const room = ctx.room, guest = ctx.guest;
   if (memberOf(room, guest.id)) throw { code: 'ROLE_FORBIDDEN' };
   if (!room.isPublic) throw { code: 'CONSENT_REQUIRED', message: '这个房间没有公开，暂时不能旁观。' };
+  // 任一成员关了「可被旁观」隐私设置则不可旁观
+  for (const m of room.members) {
+    const prof = db.profiles[m.guestId];
+    const vis = prof && prof.visibility;
+    if (vis && (vis.watchable === false || vis.roomSpectatable === false)) {
+      throw { code: 'CONSENT_REQUIRED', message: '这个房间没有公开，暂时不能旁观。' };
+    }
+  }
   if (!room.spectators.includes(guest.id)) room.spectators.push(guest.id);
+  room.spectatorLastSeen = room.spectatorLastSeen || {};
+  room.spectatorLastSeen[guest.id] = Date.now();
+  delete room.formerSpectators[guest.id];
   ctx.stateSnapshot = buildSnapshot(room, guest.id);
   ctx.extraData = { yourRole: 'spectator' };
 };
@@ -1058,6 +1276,8 @@ actions['duration.set'] = (ctx) => {
 };
 actions['rename'] = (ctx) => {
   requireMember(ctx);
+  if (store.isGuestMuted(ctx.guest)) throw { code: 'USER_MUTED' };
+  if (ctx.room.phase === 'dissolved') throw { code: 'PHASE_MISMATCH' };
   const name = String(ctx.body.name || '').trim();
   if (name.length < 1 || name.length > 12 || filtered(name)) throw { code: 'CONTENT_FILTERED' };
   ctx.room.name = name;
@@ -1070,15 +1290,22 @@ actions['set_public'] = (ctx) => {
   if (!open) {
     room.isPublic = false;
     room.publicConsent = {};
+    room.voice.publicListen.active = false;
     const ev = emit(room, 'public_changed', ctx.guest.id, { isPublic: false });
     for (const s of room.spectators) room.formerSpectators[s] = ev.seq;
     room.spectators = [];
+    // 关闭公开同时清候补队列与 offer，防队列里的人之后 confirm 进房（M18）
+    room.waitlist = [];
+    room.waitlistOffer = null;
+    room.waitlistOpen = false;
     return;
   }
   room.publicConsent[ctx.guest.id] = true;
   const allAgreed = room.members.every((x) => room.publicConsent[x.guestId]);
   if (allAgreed) {
     room.isPublic = true;
+    const pl = room.voice.publicListen;
+    pl.active = !!(pl.controllerAgreed && pl.holderAgreed);
     emit(room, 'public_changed', ctx.guest.id, { isPublic: true });
   } else {
     emit(room, 'public_changed', ctx.guest.id, { isPublic: false, pendingConsent: true }, { audience: 'members' });
@@ -1086,11 +1313,49 @@ actions['set_public'] = (ctx) => {
   }
 };
 
+/* ---------------- 换角色（需对方同意） ---------------- */
+actions['swap.request'] = (ctx) => {
+  const m = requireMember(ctx);
+  const room = ctx.room;
+  if (room.mode === 'solo' || room.members.length < 2) throw { code: 'PHASE_MISMATCH' };
+  if (!['waiting', 'settled'].includes(room.phase)) {
+    throw { code: 'PHASE_MISMATCH', message: '对局中不能换角色，结算后或等待时再换。' };
+  }
+  if (store.isGuestMuted(ctx.guest)) throw { code: 'USER_MUTED' };
+  room.swapRequest = { by: ctx.guest.id, at: Date.now() };
+  emit(room, 'swap_requested', ctx.guest.id, { byRole: m.role }, { audience: 'members' });
+  emit(room, 'toast', null, { text: 'TA 想换个角色，等你点头。', target: m.role === 'controller' ? 'holder' : 'controller' }, { audience: 'members' });
+};
+actions['swap.respond'] = (ctx) => {
+  requireMember(ctx);
+  const room = ctx.room;
+  const req = room.swapRequest;
+  if (!req) throw { code: 'NO_PENDING_SWAP', message: '没有待回应的换角色请求。' };
+  if (req.by === ctx.guest.id) throw { code: 'ROLE_FORBIDDEN' };
+  room.swapRequest = null;
+  if (!ctx.body.accept) {
+    emit(room, 'swap_resolved', ctx.guest.id, { accepted: false }, { audience: 'members' });
+    return;
+  }
+  if (!['waiting', 'settled'].includes(room.phase) || room.members.length < 2) throw { code: 'PHASE_MISMATCH' };
+  for (const m of room.members) {
+    m.role = m.role === 'controller' ? 'holder' : m.role === 'holder' ? 'controller' : m.role;
+    m.rolePref = m.role === 'controller' ? '说停' : '忍住';
+    m.ready = false;
+  }
+  room.publicConsent = {};
+  room.isPublic = false;
+  emit(room, 'swap_resolved', ctx.guest.id, { accepted: true }, { audience: 'members' });
+  emit(room, 'phase_changed', null, { phase: room.phase });
+  ctx.stateSnapshot = buildSnapshot(room, ctx.guest.id);
+};
+
 /* ---------------- tempo & stage (controller) */
 function manualTempo(ctx, bpm) {
   const room = ctx.room;
   const g = requireGame(ctx, GAME_PHASES.concat(['paused']));
   if (room.phase === 'paused') throw { code: 'PHASE_MISMATCH' };
+  if (g.grant && g.grant.mode === 'allow_now') { g.grant = null; emit(room, 'verdict_granted', ctx.guest.id, { mode: null }); }
   disableAutoRhythm(room, ctx.guest.id);
   if (g.sprint) { endSprint(room, true); room.phase = 'playing'; }
   if (room.phase === 'stopped') { exitStop(room, bpm, ctx.guest.id); return; }
@@ -1151,6 +1416,7 @@ actions['timed_stop'] = (ctx) => {
 };
 actions['sprint'] = (ctx) => {
   requireMember(ctx, ['controller']);
+  if (!featureOn('sprint')) throw { code: 'FEATURE_OFF', message: '冲刺玩法当前已关闭。' };
   const room = ctx.room;
   const g = requireGame(ctx, ['playing', 'sprinting', 'stopped']);
   if (g.sprint) throw { code: 'SPRINT_ACTIVE' };
@@ -1178,6 +1444,7 @@ actions['auto_rhythm'] = (ctx) => {
   const g = requireGame(ctx, GAME_PHASES);
   const on = !!ctx.body.on;
   if (on) {
+    if (g.sprint) endSprint(room, true); // 冲刺中开自动节奏先结束冲刺（M1）
     if (room.phase === 'stopped') exitStop(room, 100, ctx.guest.id);
     g.autoRhythm = true;
     g.auto = null;
@@ -1210,6 +1477,15 @@ actions['extend'] = (ctx) => {
     const req = room.extendRequest;
     if (!req) throw { code: 'NO_PENDING_EXTEND' };
     if (req.by === ctx.guest.id) throw { code: 'ROLE_FORBIDDEN' };
+    // 请求 2 分钟过期、只在对局中有效、接受时复查时长上限（M2）
+    if (Date.now() - req.at > 120000 || !GAME_PHASES.includes(room.phase) || !room.game || room.game.settledFlag) {
+      room.extendRequest = null;
+      throw { code: 'NO_PENDING_EXTEND', message: '加时请求已过期。' };
+    }
+    if (b.accept && room.plannedSeconds + req.seconds > room.durationRange.max * 60) {
+      room.extendRequest = null;
+      throw { code: 'EXTEND_AT_CAP', message: '已经到双方能接受的最长时间了，不能再加。' };
+    }
     room.extendRequest = null;
     if (b.accept) {
       room.plannedSeconds += req.seconds;
@@ -1246,6 +1522,8 @@ function senderPool(ctx, type, zone) {
 actions['card.send'] = (ctx) => {
   /* 指令卡只有主控能发；被控用回应卡（reply.send），接口层拦越权 */
   const m = requireMember(ctx, ['controller']);
+  if (store.isGuestMuted(ctx.guest)) throw { code: 'USER_MUTED' };
+  if (rateLimited('content:' + ctx.room.code + ':' + ctx.guest.id, 30, 10000)) throw { code: 'RATE_LIMITED' };
   const room = ctx.room, b = ctx.body;
   requireGame(ctx, GAME_PHASES);
   let card = null, source = 'official';
@@ -1301,6 +1579,8 @@ actions['card.send'] = (ctx) => {
 };
 actions['line.send'] = (ctx) => {
   const m = requireMember(ctx, ['controller', 'holder']);
+  if (store.isGuestMuted(ctx.guest)) throw { code: 'USER_MUTED' };
+  if (rateLimited('content:' + ctx.room.code + ':' + ctx.guest.id, 30, 10000)) throw { code: 'RATE_LIMITED' };
   const room = ctx.room, b = ctx.body;
   requireGame(ctx, GAME_PHASES);
   const zone = m.role === 'controller' ? '说停用' : '忍住用';
@@ -1320,6 +1600,8 @@ actions['line.send'] = (ctx) => {
 actions['reply.send'] = (ctx) => {
   /* 回应卡只有被控能发；主控用指令卡（card.send） */
   const m = requireMember(ctx, ['holder']);
+  if (store.isGuestMuted(ctx.guest)) throw { code: 'USER_MUTED' };
+  if (rateLimited('content:' + ctx.room.code + ':' + ctx.guest.id, 30, 10000)) throw { code: 'RATE_LIMITED' };
   const room = ctx.room, b = ctx.body;
   requireGame(ctx, GAME_PHASES);
   let card = null, source = 'official';
@@ -1350,6 +1632,7 @@ actions['reply.send'] = (ctx) => {
 /* ---------------- holder responses */
 actions['holder.almost'] = (ctx) => {
   requireMember(ctx, ['holder']);
+  if (rateLimited('almost:' + ctx.room.code + ':' + ctx.guest.id, 10, 10000)) throw { code: 'RATE_LIMITED' };
   const g = requireGame(ctx, ['playing', 'sprinting']);
   g.counters.almostCount += 1;
   g.almostFlag = true;
@@ -1373,12 +1656,16 @@ actions['holder.give_up'] = (ctx) => {
 };
 actions['holder.beg'] = (ctx) => {
   requireMember(ctx, ['holder']);
+  if (store.isGuestMuted(ctx.guest)) throw { code: 'USER_MUTED' };
+  if (rateLimited('beg:' + ctx.room.code + ':' + ctx.guest.id, 10, 10000)) throw { code: 'RATE_LIMITED' };
   requireGame(ctx, ['stopped']);
   emit(ctx.room, 'line_sent', ctx.guest.id, { body: '求你，让我动一下', system: true });
   pushChat(ctx.room, 'line', '求你，让我动一下', ctx.guest);
 };
 actions['holder.plead'] = (ctx) => {
   requireMember(ctx, ['holder']);
+  if (store.isGuestMuted(ctx.guest)) throw { code: 'USER_MUTED' };
+  if (rateLimited('plead:' + ctx.room.code + ':' + ctx.guest.id, 10, 10000)) throw { code: 'RATE_LIMITED' };
   const room = ctx.room;
   const g = requireGame(ctx, ['playing', 'sprinting']);
   emit(room, 'line_sent', ctx.guest.id, { body: '求你……让我去吧', system: true });
@@ -1396,8 +1683,10 @@ actions['holder.progress'] = (ctx) => {
   if (op === 'hold_start') g.ebbActive = true;
   else if (op === 'hold_end') { g.ebbActive = false; g.ebbResidualUntil = Date.now() + 800; }
   else if (op === 'drag_set') {
+    if (rateLimited('drag:' + room.code + ':' + ctx.guest.id, 60, 10000)) throw { code: 'RATE_LIMITED' };
     const v = Number(ctx.body.value);
-    if (!Number.isFinite(v) || v < 0 || v > 100) throw { code: 'PARAM_OUT_OF_RANGE' };
+    // 拖动上限 96%（规格），100 只能靠真实推进到顶
+    if (!Number.isFinite(v) || v < 0 || v > 96) throw { code: 'PARAM_OUT_OF_RANGE' };
     g.progressReal = v;
     g.manualAbove80 = v > 80;
     if (v > g.progressPeak) g.progressPeak = v;
@@ -1410,6 +1699,8 @@ actions['pause.request'] = (ctx) => {
   requireMember(ctx);
   const room = ctx.room;
   const g = requireGame(ctx, GAME_PHASES);
+  if (g.counters.pauseCount >= 10) throw { code: 'RATE_LIMITED', message: '暂停次数太多了。' };
+  g.ebbActive = false;
   g.counters.pauseCount += 1;
   g.pausedFrom = room.phase;
   g.pausedAt = Date.now();
@@ -1486,6 +1777,7 @@ actions['holder.confirm_go'] = (ctx) => {
 /* ---------------- chat & danmaku */
 actions['chat.send'] = (ctx) => {
   requireMember(ctx);
+  if (ctx.room.phase === 'dissolved') throw { code: 'PHASE_MISMATCH' };
   if (store.isGuestMuted(ctx.guest)) throw { code: 'USER_MUTED' };
   const text = String(ctx.body.text || '').trim();
   if (!text || text.length > 200) throw { code: 'PARAM_OUT_OF_RANGE' };
@@ -1504,11 +1796,14 @@ actions['chat.quick'] = (ctx) => {
   }
   if (!text || text.length > 200) throw { code: 'PARAM_OUT_OF_RANGE' };
   if (filtered(text)) throw { code: 'CONTENT_FILTERED' };
+  if (rateLimited('chat:' + ctx.room.code + ':' + ctx.guest.id, 20, 10000)) throw { code: 'RATE_LIMITED' };
   pushChat(ctx.room, 'quick', text, ctx.guest);
 };
 actions['danmaku.send'] = (ctx) => {
   const room = ctx.room;
+  if (!featureOn('danmaku')) throw { code: 'FEATURE_OFF', message: '弹幕喝彩当前已关闭。' };
   if (store.isGuestMuted(ctx.guest)) throw { code: 'USER_MUTED' };
+  if (rateLimited('danmaku:' + room.code + ':' + ctx.guest.id, 20, 10000)) throw { code: 'RATE_LIMITED' };
   if (roleOf(room, ctx.guest.id) !== 'spectator') throw { code: 'ROLE_FORBIDDEN' };
   const text = String(ctx.body.text || '').trim();
   if (!text || text.length > 100) throw { code: 'PARAM_OUT_OF_RANGE' };
@@ -1555,6 +1850,22 @@ actions['waitlist.confirm'] = (ctx) => {
   if (!offer || offer.guestId !== ctx.guest.id || Date.now() > offer.expiresAt) {
     throw { code: 'CONFIRM_EXPIRED', message: '确认超时或已顺延到下一位。' };
   }
+  // 阶段/人数/拉黑/时长全校验，防塞进第三人（H7）
+  if (room.phase !== 'waiting' || room.members.length >= 2 || memberOf(room, ctx.guest.id)) {
+    room.waitlistOffer = null;
+    throw { code: 'PHASE_MISMATCH', message: '这个座位已经没了。' };
+  }
+  const host = room.members[0];
+  if (host && store.isBlockedEitherWay(ctx.guest.id, host.guestId)) throw { code: 'BLOCKED' };
+  const prof = db.profiles[ctx.guest.id] || store.defaultProfile(ctx.guest.id);
+  const interMin = Math.max(room.durationRange.min, prof.durationMin);
+  const interMax = Math.min(room.durationRange.max, prof.durationMax);
+  if (interMin <= interMax) {
+    room.plannedSeconds = Math.round(Math.min(interMax, Math.max(interMin, room.plannedSeconds / 60)) * 60);
+    room.durationRange = { min: interMin, max: interMax };
+  } // 无重叠时以房间既定时长为准：点确认补位即接受这间房的时长，不再 400 挡人
+  room.isPublic = false;
+  room.publicConsent = {};
   room.waitlist = room.waitlist.filter((x) => x !== ctx.guest.id);
   room.spectators = room.spectators.filter((x) => x !== ctx.guest.id);
   room.waitlistOffer = null;
@@ -1590,6 +1901,8 @@ actions['rematch'] = (ctx) => {
     emit(room, 'toast', null, { text: '时长已调整为 ' + newMinutes + ' 分钟', target: 'all' });
     return;
   }
+  room.extendRequest = null;
+  room.swapRequest = null;
   g.rematchAccept[ctx.guest.id] = true;
   emit(room, 'rematch_state', ctx.guest.id, { accepts: g.rematchAccept });
   if (room.members.length === 2 && room.members.every((x) => g.rematchAccept[x.guestId])) {
@@ -1611,6 +1924,8 @@ function voiceEmit(room, extra) {
 actions['voice.signal'] = (ctx) => {
   const m = requireMember(ctx);
   const room = ctx.room;
+  if (rateLimited('voice:' + room.code + ':' + ctx.guest.id, 120, 10000)) throw { code: 'RATE_LIMITED' };
+  if (JSON.stringify(ctx.body).length > 65536) throw { code: 'PARAM_OUT_OF_RANGE' };
   const v = room.voice;
   if (!['idle', 'connecting', 'connected'].includes(v.state)) throw { code: 'PHASE_MISMATCH' };
   const kind = ctx.body.kind;
@@ -1647,55 +1962,55 @@ actions['voice.hangup'] = (ctx) => {
   voiceEmit(ctx.room, {});
 };
 
-/* ---------------- solo mode */
-const SOLO_LINES = [
-  '跟着拍子，慢慢来。', '就这样，保持住。', '呼吸放稳，别乱。', '很好，继续跟着我。',
-  '慢一点，感受每一拍。', '保持这个节奏，不许停。', '你做得很好，再坚持一下。', '数着拍子，一、二、一、二。',
-];
-actions['solo.next_line'] = (ctx) => {
-  requireMember(ctx, ['solo']);
-  const g = requireGame(ctx, ['playing']);
-  g.soloLineIdx = (g.soloLineIdx + 1) % SOLO_LINES.length;
-  g.bpm = 98 + Math.floor(Math.random() * 15);
-  emit(ctx.room, 'line_sent', null, { body: SOLO_LINES[g.soloLineIdx], system: true });
-  emit(ctx.room, 'tempo_changed', null, { bpm: g.bpm });
+actions['voice.public_listen'] = (ctx) => {
+  const m = requireMember(ctx);
+  const room = ctx.room;
+  const pl = room.voice.publicListen;
+  if (!ctx.body.agree) {
+    pl.controllerAgreed = false; pl.holderAgreed = false; pl.active = false; pl.pendingBy = null;
+    voiceEmit(room, {});
+    return;
+  }
+  if (m.role === 'controller') pl.controllerAgreed = true;
+  if (m.role === 'holder') pl.holderAgreed = true;
+  pl.pendingBy = ctx.guest.id;
+  pl.active = !!(pl.controllerAgreed && pl.holderAgreed && room.isPublic);
+  voiceEmit(room, {});
 };
-actions['solo.almost'] = (ctx) => {
-  requireMember(ctx, ['solo']);
-  requireGame(ctx, ['playing', 'sprinting']);
-  enterStop(ctx.room, { seconds: 15, kind: 'solo', actor: ctx.guest.id }); // solo stop auto-recovers after 15s
-};
-actions['solo.held'] = (ctx) => {
-  requireMember(ctx, ['solo']);
-  const g = requireGame(ctx, ['stopped']);
-  if (!g.heldThisStop) { g.counters.heldCount += 1; g.heldThisStop = true; }
-  emit(ctx.room, 'holder_held', ctx.guest.id, { counters: g.counters });
-};
-actions['solo.give_up'] = (ctx) => {
-  requireMember(ctx, ['solo']);
-  requireGame(ctx, GAME_PHASES.concat(['paused']));
-  settle(ctx.room, 'gave_up');
-};
+
+/* solo 练习是前端本地状态机，服务端不设 solo 动作/房（删假路径，避免无人驱动的死动作） */
 
 /* ---------------- sync (read-only actions) */
 actions['sync.poll'] = (ctx) => {
   const room = ctx.room;
   const lastSeq = Number(ctx.body.lastSeq);
-  if (!Number.isFinite(lastSeq)) throw { code: 'PARAM_OUT_OF_RANGE' };
+  if (!Number.isFinite(lastSeq) || lastSeq < 0) throw { code: 'PARAM_OUT_OF_RANGE' };
   const role = roleOf(room, ctx.guest.id);
   let events;
   if (role) {
+    if (role === 'spectator') {
+      room.spectatorLastSeen = room.spectatorLastSeen || {};
+      room.spectatorLastSeen[ctx.guest.id] = Date.now();
+    }
     events = eventsFor(room, ctx.guest.id, role, lastSeq);
   } else if (room.formerSpectators[ctx.guest.id] != null) {
     const removalSeq = room.formerSpectators[ctx.guest.id];
     if (lastSeq >= removalSeq) throw { code: 'ROOM_NOT_FOUND' };
     events = room.events.filter((ev) => ev.seq > lastSeq && ev.seq <= removalSeq && ev._aud === 'all').map(publicEvent);
   } else throw { code: 'ROLE_FORBIDDEN' };
-  ctx.syncResponse = { ok: true, serverSeq: room.seq, events, state: null };
+  // 事件环形缓冲缺口检测：lastSeq 早于保留窗口或超前于服务端，提示拉快照（M3）
+  const oldestSeq = room.events.length ? room.events[0].seq : room.seq + 1;
+  const needSnapshot = lastSeq > room.seq || (lastSeq > 0 && lastSeq < oldestSeq - 1);
+  ctx.syncResponse = { ok: true, serverSeq: room.seq, events, state: null, needSnapshot };
 };
 actions['sync.snapshot'] = (ctx) => {
   const room = ctx.room;
-  if (!roleOf(room, ctx.guest.id) && room.formerSpectators[ctx.guest.id] == null) throw { code: 'ROLE_FORBIDDEN' };
+  // 被踢旁观者不能再拉快照（H6）；只能靠 poll 排空移除前的事件
+  if (!roleOf(room, ctx.guest.id)) throw { code: 'ROLE_FORBIDDEN' };
+  if (roleOf(room, ctx.guest.id) === 'spectator') {
+    room.spectatorLastSeen = room.spectatorLastSeen || {};
+    room.spectatorLastSeen[ctx.guest.id] = Date.now();
+  }
   ctx.syncResponse = { ok: true, snapshot: buildSnapshot(room, ctx.guest.id), snapshotSeq: room.seq };
 };
 
@@ -1709,7 +2024,7 @@ async function handleRoomAction(req, res) {
   if (!guest) return;
   const action = body.action;
   const handler = actions[action];
-  if (!handler) return fail(res, 'PARAM_OUT_OF_RANGE', '未知的动作：' + action);
+  if (!handler) return fail(res, 'PARAM_OUT_OF_RANGE', '未知的动作。');
 
   // room.create is REST-shaped (API doc §5.1)
   if (action === 'room.create') {
@@ -1726,15 +2041,17 @@ async function handleRoomAction(req, res) {
 
   const ctx = { req, res, guest, body, room };
   const isWrite = WRITE_ACTIONS.has(action);
-  if (isWrite) {
-    if (!body.clientActionId) return fail(res, 'PARAM_OUT_OF_RANGE', '缺少 clientActionId。');
-    if (room.idem.has(body.clientActionId)) {
-      return sendJson(res, room.idem.get(body.clientActionId));
-    }
-  }
-  // presence heartbeat
+  // presence heartbeat 先于幂等重放，重试也能保活
   const m = memberOf(room, guest.id);
   if (m) m.lastSeenAt = Date.now();
+  const idemKey = guest.id + ':' + action + ':' + body.clientActionId;
+  if (isWrite) {
+    if (!body.clientActionId) return fail(res, 'PARAM_OUT_OF_RANGE', '缺少 clientActionId。');
+    // 幂等键分用户/动作，防对方同 id 拿到原发送者视角快照（H5）
+    if (room.idem.has(idemKey)) {
+      return sendJson(res, room.idem.get(idemKey));
+    }
+  }
 
   const seqBefore = room.seq;
   try {
@@ -1752,13 +2069,14 @@ async function handleRoomAction(req, res) {
   };
   if (ctx.extraData) resp.data = ctx.extraData;
   if (isWrite && body.clientActionId) {
-    room.idem.set(body.clientActionId, resp);
-    if (room.idem.size > 200) room.idem.delete(room.idem.keys().next().value);
+    room.idem.set(idemKey, resp);
+    if (room.idem.size > 500) room.idem.delete(room.idem.keys().next().value);
   }
   return sendJson(res, resp);
 }
 function failFromThrow(res, e) {
   if (e && e.code) return fail(res, e.code, e.message || ERRMSG[e.code] || '操作失败，请重试。', e.extra);
+  console.error('[server] 未捕获错误：', e && e.stack || e);
   return fail(res, 'INTERNAL', '服务端出错了，请重试。');
 }
 
@@ -1766,60 +2084,69 @@ function failFromThrow(res, e) {
 
 /* ---------------- guest identity */
 async function handleGuestKeep(req, res) {
+  const body = await readBody(req); // 始终消费 body，防 keep-alive 污染下一请求
   const existing = authGuest(req);
   if (existing) {
+    if (store.isGuestBanned(existing)) return failCode(res, 'USER_BANNED');
     store.ensureOfficialInUse(existing.id);
     return ok(res, {
       id: existing.id, nickname: existing.nickname, displayNo: existing.displayNo,
-      adultConfirmedAt: existing.adultConfirmedAt,
+      adultConfirmedAt: existing.adultConfirmedAt, syncEnabled: !!existing.syncEnabled,
       titleLevel: existing.titleLevel, titleName: store.titleForExp(existing.expTotal).name,
     });
   }
-  const body = await readBody(req);
   if (!body) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
+  if (rateLimited('guest-keep:' + clientIp(req), 20, 60000)) return failCode(res, 'RATE_LIMITED');
   if (body.adultConfirmed !== true) return failCode(res, 'ADULT_REQUIRED');
   if (!validNickname(body.nickname)) return fail(res, 'NICKNAME_INVALID', '昵称不能为空、不能太长，也不能包含不合适的内容。');
   const { guest, guestKey, recoveryCode } = store.createGuest(String(body.nickname).trim());
   store.ensureOfficialInUse(guest.id);
   return ok(res, {
     id: guest.id, guestKey, recoveryCode, nickname: guest.nickname, displayNo: guest.displayNo,
-    adultConfirmedAt: guest.adultConfirmedAt, titleLevel: 1, titleName: store.TITLES[0].name,
+    adultConfirmedAt: guest.adultConfirmedAt, syncEnabled: false,
+    titleLevel: 1, titleName: store.TITLES[0].name,
   });
 }
 async function handleGuestRecover(req, res) {
   const body = await readBody(req);
   if (!body) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
-  if (rateLimited('recover:' + req.socket.remoteAddress, 5, 60000)) return failCode(res, 'RATE_LIMITED');
+  if (rateLimited('recover:' + clientIp(req), 5, 60000)) return failCode(res, 'RATE_LIMITED');
   const guest = store.guestByRecovery(body.recoveryCode);
   if (!guest) return fail(res, 'RECOVERY_FAILED', '恢复码不对，或这个身份不存在。');
-  const guestKey = store.rotateGuestKey(guest); // recovery rotates the key; only the hash is ever stored
+  if (store.isGuestBanned(guest)) return failCode(res, 'USER_BANNED');
+  const guestKey = store.rotateGuestKey(guest);
+  const recoveryCode = store.rotateRecoveryCode(guest); // 恢复码用后轮换，泄露不能反复夺号
   guest.lastSeenAt = Date.now();
   return ok(res, {
-    id: guest.id, guestKey, nickname: guest.nickname, displayNo: guest.displayNo,
+    id: guest.id, guestKey, recoveryCode, nickname: guest.nickname, displayNo: guest.displayNo,
+    syncEnabled: !!guest.syncEnabled,
     titleLevel: guest.titleLevel, titleName: store.titleForExp(guest.expTotal).name,
   });
 }
 
 /* ---------------- pair pre-check */
 function handlePair(req, res, code) {
+  if (rateLimited('pair:' + clientIp(req), 60, 60000)) return failCode(res, 'RATE_LIMITED');
   if (!/^[A-Z0-9]{6}$/.test(code)) return failCode(res, 'ROOM_CODE_INVALID');
   const room = store.rooms.get(code);
   if (!room || room.phase === 'dissolved') return failCode(res, 'ROOM_NOT_FOUND');
   return ok(res, {
     code, exists: true, memberCount: room.members.length,
     isPublic: room.isPublic, phase: room.phase,
+    durationRange: { min: room.durationRange.min, max: room.durationRange.max },
+    plannedSeconds: room.plannedSeconds, mood: room.mood || 'normal',
   });
 }
 
 /* ---------------- public rooms / spectating lists */
 function onlineCount() {
   const cutoff = Date.now() - 5 * 60000;
-  return Math.max(1, db.guests.filter((g) => g.lastSeenAt > cutoff).length);
+  return db.guests.filter((g) => g.lastSeenAt > cutoff).length;
 }
 function handleActiveRooms(req, res, query) {
   const filter = query.get('filter') || 'all';
-  const page = Math.max(1, Number(query.get('page') || 1));
-  const pageSize = Math.min(50, Math.max(1, Number(query.get('pageSize') || 20)));
+  const page = Math.max(1, Number(query.get('page')) || 1);
+  const pageSize = Math.min(50, Math.max(1, Number(query.get('pageSize')) || 20));
   const live = ['waiting', 'countdown', 'playing', 'stopped', 'sprinting', 'paused', 'awaiting_verdict'];
   let rooms = [...store.rooms.values()].filter((r) => r.isPublic && live.includes(r.phase));
   if (filter === 'playing') rooms = rooms.filter((r) => !['waiting'].includes(r.phase));
@@ -1833,12 +2160,12 @@ function handleActiveRooms(req, res, query) {
       code: r.code,
       name: r.name || (host ? host.nickname + '的房间' : '公开房间'),
       phase: r.phase,
-      bpm: g ? (r.phase === 'stopped' ? 0 : g.bpm) : 0,
+      bpm: g ? (r.phase === 'stopped' ? 30 : g.bpm) : 0,
       speedLabel: g ? speedLabel(g.bpm, r.phase === 'sprinting') : '',
       progress: g ? displayProgress(r) : 0,
       elapsedSeconds: g ? Math.round((Date.now() - g.startedAt) / 1000) : 0,
       spectatorCount: r.spectators.length,
-      joinable: true,
+      joinable: r.phase === 'waiting' && r.members.length < 2,
     };
   });
   return ok(res, { rooms: pageRooms, total, onlineCount: onlineCount() });
@@ -1861,12 +2188,19 @@ async function handleVoiceSamplePost(req, res, guest) {
   if (guestMuted(req, res, guest)) return;
   const body = await readBody(req);
   if (!body) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
-  if (filtered(body.textIntro || '')) return failCode(res, 'CONTENT_FILTERED');
+  if (rateLimited('voice-sample:' + guest.id, 10, 60000)) return failCode(res, 'RATE_LIMITED');
+  const textIntro = String(body.textIntro || '').slice(0, 200);
+  if (filtered(textIntro)) return failCode(res, 'CONTENT_FILTERED');
+  const audioRef = String(body.audioRef || '');
+  if (audioRef.length > 200000 || (audioRef && !/^(data:audio\/|https?:\/\/)/.test(audioRef))) {
+    return fail(res, 'PARAM_OUT_OF_RANGE', '语音样本格式不对。');
+  }
+  const durationMs = Number(body.durationMs);
   db.voiceIntros = db.voiceIntros.filter((v) => v.userId !== guest.id);
   const intro = {
-    id: uid('vs'), userId: guest.id, audioRef: String(body.audioRef || ''),
-    durationMs: Number(body.durationMs || 0), textIntro: String(body.textIntro || ''),
-    createdAt: Date.now(), available: true,
+    id: uid('vs'), userId: guest.id, audioRef,
+    durationMs: Number.isFinite(durationMs) ? Math.min(120000, Math.max(0, durationMs)) : 0,
+    textIntro, createdAt: Date.now(), available: true,
   };
   db.voiceIntros.push(intro);
   store.save();
@@ -1878,12 +2212,14 @@ async function handleFriendIdentity(req, res, guest) {
   const body = await readBody(req);
   if (!body || !body.op) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
   const me = guest.id;
-  const done = (state) => ok(res, { state, unreadDmCount: store.unreadDmCount(me) });
+  if (rateLimited('friend:' + me, 60, 60000)) return failCode(res, 'RATE_LIMITED');
+  const done = (state, extra) => ok(res, Object.assign({ state, unreadDmCount: store.unreadDmCount(me) }, extra || {}));
   const target = body.targetUserId || body.fromUserId;
   if (body.op === 'heart.send') {
+    if (body.targetUserId === me) return fail(res, 'PARAM_OUT_OF_RANGE', '不能给自己发心动。');
     const t = store.guestById(body.targetUserId);
     if (!t) return fail(res, 'TARGET_NOT_FOUND', '找不到这个人。');
-    if (db.blocks.some((x) => x.userId === body.targetUserId && x.blockedUserId === me)) return failCode(res, 'BLOCKED');
+    if (store.isBlockedEitherWay(me, body.targetUserId)) return failCode(res, 'BLOCKED');
     if (store.areFriends(me, body.targetUserId)) return fail(res, 'ALREADY_FRIENDS', '你们已经是好友了。');
     const reverse = db.hearts.find((h) => h.fromUserId === body.targetUserId && h.toUserId === me);
     if (reverse) { reverse.state = 'accepted'; store.save(); return done('accepted'); }
@@ -1896,6 +2232,7 @@ async function handleFriendIdentity(req, res, guest) {
   if (body.op === 'heart.respond') {
     const row = db.hearts.find((h) => h.fromUserId === body.fromUserId && h.toUserId === me && h.state === 'pending');
     if (!row) return fail(res, 'TARGET_NOT_FOUND', '没有待回应的心动。');
+    if (body.accept && store.isBlockedEitherWay(me, body.fromUserId)) return failCode(res, 'BLOCKED');
     if (body.accept) { row.state = 'accepted'; store.save(); return done('accepted'); }
     db.hearts = db.hearts.filter((h) => h !== row);
     store.save();
@@ -1907,6 +2244,7 @@ async function handleFriendIdentity(req, res, guest) {
     return done('none');
   }
   if (body.op === 'block.add') {
+    if (!target || target === me || !store.guestById(target)) return fail(res, 'TARGET_NOT_FOUND', '找不到这个人。');
     if (!db.blocks.some((x) => x.userId === me && x.blockedUserId === target)) {
       db.blocks.push({ userId: me, blockedUserId: target, createdAt: Date.now() });
     }
@@ -1919,14 +2257,45 @@ async function handleFriendIdentity(req, res, guest) {
     store.save();
     return done('none');
   }
+  if (body.op === 'block.list') {
+    const blocks = db.blocks.filter((x) => x.userId === me).map((x) => {
+      const other = store.guestById(x.blockedUserId);
+      return {
+        userId: x.blockedUserId, nickname: other ? other.nickname : '',
+        displayNo: other ? other.displayNo : '', createdAt: x.createdAt,
+      };
+    });
+    return ok(res, { blocks, unreadDmCount: store.unreadDmCount(me) });
+  }
   if (body.op === 'remark.set') {
+    if (store.isGuestMuted(guest)) return failCode(res, 'USER_MUTED');
     const row = db.hearts.find((h) => h.state === 'accepted' &&
       ((h.fromUserId === me && h.toUserId === target) || (h.fromUserId === target && h.toUserId === me)));
     if (!row) return fail(res, 'TARGET_NOT_FOUND', '你们还不是好友。');
+    const remark = String(body.remark || '').trim().slice(0, 30);
+    if (filtered(remark)) return failCode(res, 'CONTENT_FILTERED');
     row.remarks = row.remarks || {};
-    row.remarks[me] = String(body.remark || '');
+    row.remarks[me] = remark;
     store.save();
-    return done('accepted');
+    return done('accepted', { remark });
+  }
+  if (body.op === 'remark.get') {
+    const row = db.hearts.find((h) => h.state === 'accepted' &&
+      ((h.fromUserId === me && h.toUserId === target) || (h.fromUserId === target && h.toUserId === me)));
+    if (!row) return fail(res, 'TARGET_NOT_FOUND', '你们还不是好友。');
+    return done('accepted', { remark: (row.remarks && row.remarks[me]) || '' });
+  }
+  if (body.op === 'friends.list') {
+    const friends = db.hearts.filter((h) => h.state === 'accepted' && (h.fromUserId === me || h.toUserId === me))
+      .map((h) => {
+        const otherId = h.fromUserId === me ? h.toUserId : h.fromUserId;
+        const other = store.guestById(otherId);
+        return {
+          userId: otherId, nickname: other ? other.nickname : '', displayNo: other ? other.displayNo : '',
+          remark: (h.remarks && h.remarks[me]) || '',
+        };
+      });
+    return ok(res, { friends, unreadDmCount: store.unreadDmCount(me) });
   }
   return fail(res, 'PARAM_OUT_OF_RANGE', '未知的 op。');
 }
@@ -1935,6 +2304,7 @@ async function handleFriendIdentity(req, res, guest) {
 function profileView(guest) {
   const p = db.profiles[guest.id] || store.defaultProfile(guest.id);
   return Object.assign({}, p, {
+    notifyHearts: !p.preferences || p.preferences.notifyHearts !== false,
     nickname: guest.nickname, displayNo: guest.displayNo,
     titleLevel: guest.titleLevel, titleName: store.titleForExp(guest.expTotal).name,
   });
@@ -1956,10 +2326,40 @@ async function handleProfileSave(req, res, guest) {
     p.genderSelf = body.genderSelf;
     p.genderChangedAt = Date.now();
   }
-  const fields = ['genderSeek', 'rolePref', 'micPref', 'cardAcceptance', 'controllerStyle',
-    'durationMin', 'durationMax', 'intensityCap', 'tags', 'rhythmPref', 'waitingRoomEnabled', 'preferredAddress'];
-  for (const f of fields) if (body[f] !== undefined) p[f] = body[f];
-  if (body.visibility) p.visibility = Object.assign({}, p.visibility, body.visibility);
+  if (store.isGuestMuted(guest) && body.preferredAddress !== undefined
+      && String(body.preferredAddress || '') !== String(p.preferredAddress || '')) {
+    return failCode(res, 'USER_MUTED');
+  }
+  const strField = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
+  if (body.genderSeek !== undefined) p.genderSeek = ['不限', '男', '女'].includes(body.genderSeek) ? body.genderSeek : '不限';
+  if (body.rolePref !== undefined) p.rolePref = normRolePref(body.rolePref);
+  if (body.micPref !== undefined) p.micPref = strField(body.micPref, 20) || '都可以';
+  if (body.rhythmPref !== undefined) p.rhythmPref = strField(body.rhythmPref, 20) || '都可以';
+  if (body.controllerStyle !== undefined) p.controllerStyle = body.controllerStyle == null ? null : strField(body.controllerStyle, 30);
+  if (Array.isArray(body.cardAcceptance)) {
+    p.cardAcceptance = body.cardAcceptance.slice(0, 20).map((x) => strField(x, 24)).filter(Boolean);
+  }
+  if (Array.isArray(body.tags)) {
+    p.tags = body.tags.slice(0, 10).map((x) => strField(x, 16)).filter(Boolean);
+    if (p.tags.some((t) => filtered(t))) return failCode(res, 'CONTENT_FILTERED');
+  }
+  if (body.durationMin !== undefined) p.durationMin = body.durationMin;
+  if (body.durationMax !== undefined) p.durationMax = body.durationMax;
+  if (body.intensityCap !== undefined) p.intensityCap = body.intensityCap;
+  if (body.waitingRoomEnabled !== undefined) p.waitingRoomEnabled = !!body.waitingRoomEnabled;
+  if (body.preferredAddress !== undefined) {
+    const addr = strField(body.preferredAddress, 40);
+    if (filtered(addr)) return failCode(res, 'CONTENT_FILTERED');
+    p.preferredAddress = addr;
+  }
+  if (body.visibility && typeof body.visibility === 'object') {
+    const vis = Object.assign({}, p.visibility);
+    for (const k of ['onlineVisible', 'hideLevel', 'watchable', 'sameCityOnly']) {
+      if (typeof body.visibility[k] === 'boolean') vis[k] = body.visibility[k];
+    }
+    if (typeof body.visibility.roomSpectatable === 'boolean') vis.watchable = body.visibility.roomSpectatable;
+    p.visibility = vis;
+  }
   p.durationMin = Math.max(1, Math.min(120, Number(p.durationMin) || 10));
   p.durationMax = Math.max(p.durationMin, Math.min(120, Number(p.durationMax) || 30));
   p.intensityCap = Math.max(0, Math.min(5, Number(p.intensityCap) || 0));
@@ -1975,26 +2375,56 @@ async function handlePreferences(req, res, guest) {
     if (!validNickname(body.nickname)) return fail(res, 'NICKNAME_INVALID', '昵称不合法。');
     guest.nickname = String(body.nickname).trim();
   }
-  if (body.visibility) p.visibility = Object.assign({}, p.visibility, body.visibility);
-  if (body.preferences) p.preferences = Object.assign({}, p.preferences, body.preferences);
+  if (body.visibility && typeof body.visibility === 'object') {
+    const vis = Object.assign({}, p.visibility);
+    for (const k of ['onlineVisible', 'hideLevel', 'watchable', 'sameCityOnly']) {
+      if (typeof body.visibility[k] === 'boolean') vis[k] = body.visibility[k];
+    }
+    p.visibility = vis;
+  }
+  if (body.preferences && typeof body.preferences === 'object') {
+    const prefs = Object.assign({}, p.preferences);
+    for (const k of ['beatSound', 'hintSound', 'vibration', 'heartbeatOnStop', 'ttsLines', 'cheerFloat', 'danmakuFloat', 'simpleMode', 'notifyHearts']) {
+      if (typeof body.preferences[k] === 'boolean') prefs[k] = body.preferences[k];
+    }
+    p.preferences = prefs;
+  }
+  if (typeof body.notifyHearts === 'boolean') {
+    p.preferences = Object.assign({}, p.preferences, { notifyHearts: body.notifyHearts });
+  }
+  if (typeof body.syncEnabled === 'boolean') guest.syncEnabled = body.syncEnabled;
   store.save();
-  return ok(res, { profile: profileView(guest) });
+  return ok(res, {
+    profile: profileView(guest), syncEnabled: !!guest.syncEnabled,
+    notifyHearts: !p.preferences || p.preferences.notifyHearts !== false,
+  });
 }
 function handleProfileMe(req, res, guest) {
   const myGames = db.games.filter((g) => g.controllerId === guest.id || g.holderId === guest.id);
   const asHolder = db.games.filter((g) => g.holderId === guest.id && g.controllerId !== guest.id);
   const held = asHolder.reduce((s, g) => s + g.heldCount, 0);
   const stops = asHolder.reduce((s, g) => s + g.stopCount, 0);
-  const today = new Date().toISOString().slice(0, 10);
-  const gamesToday = myGames.filter((g) => new Date(g.endedAt).toISOString().slice(0, 10) === today).length;
+  const shDate = (ts) => new Date(ts + 8 * 3600000).toISOString().slice(0, 10);
+  const today = shDate(Date.now());
+  const gamesToday = myGames.filter((g) => shDate(g.endedAt) === today).length;
   return ok(res, {
     guest: { nickname: guest.nickname, displayNo: guest.displayNo, titleLevel: guest.titleLevel, titleName: store.titleForExp(guest.expTotal).name },
     growth: { expTotal: guest.expTotal, totalGames: guest.totalGames, totalSeconds: guest.totalSeconds, streakDays: guest.streakDays },
     stats: { games: myGames.length, heldRate: stops > 0 ? Math.round((held / stops) * 100) / 100 : null },
-    todayChallenge: { key: 'play_1', name: '完成一局', progress: gamesToday, target: 1, done: gamesToday >= 1 },
+    todayChallenge: '完成一局（' + Math.min(gamesToday, 1) + '/1）' + (gamesToday >= 1 ? ' · 已完成' : ''),
+    todayChallengeDetail: { key: 'play_1', name: '完成一局', progress: gamesToday, target: 1, done: gamesToday >= 1 },
     friendsCount: db.hearts.filter((h) => h.state === 'accepted' && (h.fromUserId === guest.id || h.toUserId === guest.id)).length,
     unreadDmCount: store.unreadDmCount(guest.id),
     recentMatches: db.matchRecords.filter((r) => r.userId === guest.id).slice(-5).reverse(),
+    // 前端「我的」页扁平字段（与嵌套结构并存）
+    titleName: store.titleForExp(guest.expTotal).name, titleLevel: guest.titleLevel,
+    expTotal: guest.expTotal, totalGames: guest.totalGames,
+    totalSeconds: guest.totalSeconds, streakDays: guest.streakDays,
+    heldRate: stops > 0 ? Math.round((held / stops) * 100) / 100 : null,
+    deckCount: db.userDecks.filter((r) => r.userId === guest.id).length,
+    stamps: [], encounters: myGames.slice(-10).reverse().map((g) => ({
+      note: '一起玩过一局', at: g.endedAt,
+    })),
     profile: profileView(guest),
   });
 }
@@ -2016,7 +2446,12 @@ function deckUsable(deck) { return !!deck && Array.isArray(deck.items) && deck.i
 /** Who may open / set a deck in use: its owner, official content, or published + approved. */
 function deckAccessible(deck, viewerId) {
   if (!deck) return false;
-  if (deck.ownerId === viewerId || deck.ownerId === 'official') return true;
+  if (deck.ownerId === viewerId) return true;
+  if (deck.ownerId === 'official') {
+    // 官方/预置下架或被拒后真失效；官方内容开关关时官方池不供卡（M28/P1）
+    if (!featureOn('officialContent')) return false;
+    return deck.status === 'published' && (deck.reviewStatus || 'approved') === 'approved';
+  }
   return deck.status === 'published' && (deck.reviewStatus || 'approved') === 'approved';
 }
 /**
@@ -2029,11 +2464,14 @@ function effectiveInUseDecks(guestId, type, zone) {
     if (rel.userId !== guestId || rel.relation !== 'in_use') continue;
     const deck = db.decks.find((d) => d.id === rel.deckId && d.type === type);
     if (!deckUsable(deck) || !deckAccessible(deck, guestId)) continue;
+    // 自己被拒/已下架的套组不再进池（草稿可用）
+    if (deck.ownerId === guestId && (deck.reviewStatus === 'rejected' || deck.status === 'withdrawn')) continue;
     if (deck.ownerId === 'official' && !deck.presetDeck) continue;
     if (type === 'line' && rel.zone !== zone) continue;
     own.push({ deck, source: rel.source });
   }
-  const official = db.decks.filter((d) => d.ownerId === 'official' && !d.presetDeck && d.type === type && deckUsable(d));
+  const official = db.decks.filter((d) => d.ownerId === 'official' && !d.presetDeck && d.type === type
+    && deckUsable(d) && deckAccessible(d, guestId));
   // cards: official cards follow the user's own deck unless every in-use deck opts out;
   // lines: the official set is the default for any zone without a set of the user's own.
   const follow = (type === 'card' || type === 'reply') ? (!own.length || own.some((o) => o.deck.alsoOfficial !== false)) : !own.length;
@@ -2061,6 +2499,7 @@ function deckView(deck, viewerId) {
     itemCount: deck.items.length, categoryCounts,
     usable: deckUsable(deck) && deckAccessible(deck, viewerId),
     alsoOfficial: (deck.type === 'card' || deck.type === 'reply') && deck.alsoOfficial !== false,
+    zone: deck.type === 'line' && deck.items[0] ? deck.items[0].zone : null,
     relation: rels.some((r) => r.relation === 'in_use') ? 'in_use' : rels.length ? 'collected' : null,
     source: rels.length ? rels[0].source : null,
     inUse: rels.some((r) => r.relation === 'in_use'), inUseZones,
@@ -2126,20 +2565,37 @@ async function handleDeckSave(req, res, guest) {
   if (!cleanItems.length) return fail(res, 'DECK_EMPTY', type === 'line' ? '句集至少要有 1 句，整套删除请用「删除句集」。' : '卡组至少要有 1 张卡片，整组删除请用「删除卡组」。');
   let deck = body.id ? db.decks.find((d) => d.id === body.id && d.ownerId === guest.id) : null;
   if (body.id && !deck) return fail(res, 'TARGET_NOT_FOUND', '找不到这个套组。');
+  if (deck && deck.type !== type) return fail(res, 'PARAM_OUT_OF_RANGE', '套组类型不能改。');
+  const deckName = String(body.name || (deck && deck.name) || '未命名').trim().slice(0, 30);
+  const deckTags = Array.isArray(body.tags) ? body.tags.slice(0, 3).map((t) => String(t).trim().slice(0, 16)).filter(Boolean) : null;
+  const deckSignature = body.signature !== undefined
+    ? (body.signature ? String(body.signature).trim().slice(0, 20) : null) : undefined;
+  if (filtered(deckName) || (deckTags && deckTags.some((t) => filtered(t)))
+      || (deckSignature && filtered(deckSignature))) return failCode(res, 'CONTENT_FILTERED');
   if (!deck) {
     deck = {
       id: uid('deck'), type, ownerId: guest.id, name: '', tags: [], signature: null,
-      shareCode: randomCode(6), status: 'draft', likeCount: 0, importCount: 0, likedBy: [],
+      shareCode: store.uniqueShareCode(), status: 'draft', likeCount: 0, importCount: 0, likedBy: [],
       reviewStatus: 'approved', reviewedAt: 0, reviewedBy: null, reportCount: 0,
       alsoOfficial: true, items: [], createdAt: Date.now(), updatedAt: Date.now(),
     };
     db.decks.push(deck);
-    // new card decks become in_use automatically (spec §8.1); line sets do not
-    db.userDecks.push({ userId: guest.id, deckId: deck.id, relation: type === 'line' ? 'collected' : 'in_use', source: 'created', zone: null });
+    if (type === 'line') {
+      db.userDecks.push({ userId: guest.id, deckId: deck.id, relation: 'collected', source: 'created', zone: null });
+    } else {
+      // 新建自动 in_use 时顶替旧 in_use，面板不重复（M8）
+      for (const r of db.userDecks) {
+        if (r.userId === guest.id && r.relation === 'in_use') {
+          const other = db.decks.find((d) => d.id === r.deckId);
+          if (other && other.type === type) r.relation = 'collected';
+        }
+      }
+      db.userDecks.push({ userId: guest.id, deckId: deck.id, relation: 'in_use', source: 'created', zone: null });
+    }
   }
-  deck.name = String(body.name || deck.name || '未命名').slice(0, 30);
-  if (Array.isArray(body.tags)) deck.tags = body.tags.slice(0, 3).map(String);
-  if (body.signature !== undefined) deck.signature = body.signature ? String(body.signature).slice(0, 20) : null;
+  deck.name = deckName;
+  if (deckTags) deck.tags = deckTags;
+  if (deckSignature !== undefined) deck.signature = deckSignature;
   if (type !== 'line' && typeof body.alsoOfficial === 'boolean') deck.alsoOfficial = body.alsoOfficial;
   deck.items = cleanItems;
   deck.updatedAt = Date.now();
@@ -2157,10 +2613,14 @@ async function handleDeckAction(req, res, guest, id, action) {
     if (!deck) return fail(res, 'TARGET_NOT_FOUND', '找不到这个套组。');
     if (action === 'publish') {
       const min = deck.type === 'card' ? 3 : 5;
-      if (deck.items.length < min) return fail(res, 'DECK_TOO_SMALL', '发布门槛：指令卡至少 3 张、句集至少 5 句。');
+      if (deck.items.length < min) {
+        return fail(res, 'DECK_TOO_SMALL', deck.type === 'card' ? '发布门槛：指令卡至少 3 张。'
+          : deck.type === 'reply' ? '发布门槛：回应卡至少 5 条。' : '发布门槛：句集至少 5 句。');
+      }
       deck.status = 'published';
-      if (deck.reviewStatus !== 'rejected') deck.reviewStatus = 'pending';
-    } else deck.status = 'withdrawn';
+      deck.withdrawnByReview = false;
+      deck.reviewStatus = 'pending'; // 被拒后重新发布进入再审，不再永不可见
+    } else { deck.status = 'withdrawn'; deck.withdrawnByReview = false; }
     deck.updatedAt = Date.now();
     store.save();
     return ok(res, { deck: deckDetail(deck, guest.id) });
@@ -2210,7 +2670,7 @@ async function handleDeckAction(req, res, guest, id, action) {
   }
   if (action === 'collect') {
     const deck = db.decks.find((d) => d.id === id);
-    if (!deck) return fail(res, 'TARGET_NOT_FOUND', '找不到这个套组。');
+    if (!deck || !deckAccessible(deck, guest.id)) return fail(res, 'TARGET_NOT_FOUND', '找不到这个套组。');
     const rel = db.userDecks.find((r) => r.userId === guest.id && r.deckId === id && (r.zone == null));
     if (rel && rel.relation === 'collected') {
       db.userDecks = db.userDecks.filter((r) => r !== rel);
@@ -2222,7 +2682,7 @@ async function handleDeckAction(req, res, guest, id, action) {
   }
   if (action === 'like') {
     const deck = db.decks.find((d) => d.id === id);
-    if (!deck) return fail(res, 'TARGET_NOT_FOUND', '找不到这个套组。');
+    if (!deck || !deckAccessible(deck, guest.id)) return fail(res, 'TARGET_NOT_FOUND', '找不到这个套组。');
     const i = deck.likedBy.indexOf(guest.id);
     if (i >= 0) deck.likedBy.splice(i, 1); else deck.likedBy.push(guest.id);
     deck.likeCount = deck.likedBy.length;
@@ -2230,9 +2690,13 @@ async function handleDeckAction(req, res, guest, id, action) {
     return ok(res, { deck: deckView(deck, guest.id) });
   }
   if (action === 'report') {
+    if (!featureOn('report')) return fail(res, 'FEATURE_OFF', '举报入口当前已关闭。');
+    if (rateLimited('report:' + guest.id, 20, 3600000)) return failCode(res, 'RATE_LIMITED');
     const deck = db.decks.find((d) => d.id === id);
-    if (!deck) return fail(res, 'TARGET_NOT_FOUND', '找不到这个套组。');
-    db.reports.push({ id: uid('rp'), reporterId: guest.id, targetUserId: deck.ownerId, deckId: id, roomCode: null, gameId: null, reason: String(body.reason || ''), status: 'pending', handlerId: null, conclusion: '', handledAt: 0, createdAt: Date.now() });
+    if (!deck || !deckAccessible(deck, guest.id)) return fail(res, 'TARGET_NOT_FOUND', '找不到这个套组。');
+    const reason = String(body.reason || '内容举报').trim().slice(0, 200);
+    if (filtered(reason)) return failCode(res, 'CONTENT_FILTERED');
+    db.reports.push({ id: uid('rp'), reporterId: guest.id, targetUserId: deck.ownerId === 'official' ? null : deck.ownerId, deckId: id, roomCode: null, gameId: null, reason, status: 'pending', handlerId: null, conclusion: '', handledAt: 0, createdAt: Date.now() });
     deck.reportCount = (Number(deck.reportCount) || 0) + 1;
     store.save();
     return ok(res, { received: true });
@@ -2252,19 +2716,28 @@ async function handleDeckImport(req, res, guest) {
   if (!body.confirm) return ok(res, { preview: deckDetail(src, guest.id) });
   const copy = {
     id: uid('deck'), type: src.type, ownerId: guest.id, name: src.name, tags: src.tags.slice(),
-    signature: src.signature, shareCode: randomCode(6), status: 'draft',
+    signature: src.signature, shareCode: store.uniqueShareCode(), status: 'draft',
     reviewStatus: 'approved', reviewedAt: 0, reviewedBy: null, reportCount: 0,
     likeCount: 0, importCount: 0, likedBy: [],
-    items: src.items.map((it) => Object.assign({}, it, { id: uid(src.type === 'card' ? 'card' : 'line') })),
+    alsoOfficial: src.alsoOfficial !== false,
+    items: src.items.map((it) => Object.assign({}, it, { id: uid(src.type) })),
     createdAt: Date.now(), updatedAt: Date.now(),
   };
   db.decks.push(copy);
   src.importCount += 1;
-  db.userDecks.push({ userId: guest.id, deckId: copy.id, relation: body.useNow ? 'in_use' : 'collected', source: 'imported_code', zone: null });
+  if (body.useNow) {
+    // 导入并使用时顶替同类型/同分区旧 in_use（M8）
+    for (const r of db.userDecks) {
+      if (r.userId !== guest.id || r.relation !== 'in_use') continue;
+      const other = db.decks.find((d) => d.id === r.deckId);
+      if (other && other.type === src.type) r.relation = 'collected';
+    }
+  }
   if (src.type === 'line' && body.useNow) {
-    // imported line sets apply to both zones when set in use via import shortcut
     db.userDecks.push({ userId: guest.id, deckId: copy.id, relation: 'in_use', source: 'imported_code', zone: '说停用' });
     db.userDecks.push({ userId: guest.id, deckId: copy.id, relation: 'in_use', source: 'imported_code', zone: '忍住用' });
+  } else {
+    db.userDecks.push({ userId: guest.id, deckId: copy.id, relation: body.useNow ? 'in_use' : 'collected', source: 'imported_code', zone: null });
   }
   store.save();
   return ok(res, { deck: deckDetail(copy, guest.id) });
@@ -2278,25 +2751,71 @@ function handleDmConversations(req, res, guest) {
     if (!byPair.has(m.pairKey)) byPair.set(m.pairKey, []);
     byPair.get(m.pairKey).push(m);
   }
+  const remarkOf = (otherId) => {
+    const row = db.hearts.find((h) => h.state === 'accepted' &&
+      ((h.fromUserId === guest.id && h.toUserId === otherId) ||
+       (h.fromUserId === otherId && h.toUserId === guest.id)));
+    return row && row.remarks ? (row.remarks[guest.id] || '') : '';
+  };
+  const gamesTogether = (otherId) => db.games.filter((g) =>
+    (g.controllerId === guest.id && g.holderId === otherId) ||
+    (g.controllerId === otherId && g.holderId === guest.id)).length;
   const conversations = [];
+  const seenPairs = new Set();
   for (const [pairKey, msgs] of byPair) {
     const partnerId = pairKey.split(':').find((x) => x !== guest.id);
     const partner = store.guestById(partnerId);
     const last = msgs[msgs.length - 1];
+    seenPairs.add(pairKey);
     conversations.push({
-      pairKey, partnerId,
+      pairKey, partnerId, userId: partnerId,
+      nickname: partner ? partner.nickname : '',
+      displayNo: partner ? partner.displayNo : '',
       partner: partner ? { nickname: partner.nickname, displayNo: partner.displayNo } : null,
+      isFriend: store.areFriends(guest.id, partnerId),
+      remark: remarkOf(partnerId),
+      gamesTogether: gamesTogether(partnerId),
+      lastText: last ? last.body : '', lastAt: last ? last.createdAt : 0,
       lastMessage: last ? { body: last.body, at: last.createdAt, fromMe: last.senderId === guest.id } : null,
       unread: msgs.filter((m) => m.senderId !== guest.id && m.readAt == null).length,
     });
   }
-  conversations.sort((a, b) => (b.lastMessage ? b.lastMessage.at : 0) - (a.lastMessage ? a.lastMessage.at : 0));
-  return ok(res, { conversations, unreadDmCount: store.unreadDmCount(guest.id) });
+  // 已成为好友但还没私信过的人也要出现在「心动的人」里（备注/邀请入口）
+  for (const h of db.hearts) {
+    if (h.state !== 'accepted') continue;
+    const otherId = h.fromUserId === guest.id ? h.toUserId : h.toUserId === guest.id ? h.fromUserId : null;
+    if (!otherId) continue;
+    const pairKey = store.pairKeyOf(guest.id, otherId);
+    if (seenPairs.has(pairKey)) continue;
+    const partner = store.guestById(otherId);
+    conversations.push({
+      pairKey, partnerId: otherId, userId: otherId,
+      nickname: partner ? partner.nickname : '',
+      displayNo: partner ? partner.displayNo : '',
+      partner: partner ? { nickname: partner.nickname, displayNo: partner.displayNo } : null,
+      isFriend: true, remark: remarkOf(otherId), gamesTogether: gamesTogether(otherId),
+      lastText: '', lastAt: 0, lastMessage: null, unread: 0,
+    });
+  }
+  conversations.sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+  const pendingHearts = db.hearts
+    .filter((h) => h.state === 'pending' && (h.toUserId === guest.id || h.fromUserId === guest.id))
+    .map((h) => {
+      const incoming = h.toUserId === guest.id;
+      const otherId = incoming ? h.fromUserId : h.toUserId;
+      const other = store.guestById(otherId);
+      return {
+        userId: otherId, incoming,
+        nickname: other ? other.nickname : '', displayNo: other ? other.displayNo : '',
+        createdAt: h.createdAt,
+      };
+    });
+  return ok(res, { conversations, pendingHearts, unreadDmCount: store.unreadDmCount(guest.id) });
 }
 function handleDmMessages(req, res, guest, pairKey, query) {
   const parts = pairKey.split(':');
   if (!parts.includes(guest.id) || parts.length !== 2) return failCode(res, 'ROLE_FORBIDDEN');
-  const limit = Math.min(200, Math.max(1, Number(query.get('limit') || 50)));
+  const limit = Math.min(200, Math.max(1, Number(query.get('limit')) || 50));
   const msgs = db.dms.filter((m) => m.pairKey === pairKey);
   // reading clears this conversation's unread badge for the reader (no read receipts to sender)
   let changed = false;
@@ -2326,8 +2845,12 @@ async function handleDmSend(req, res, guest, pairKey) {
 async function handleInviteCreate(req, res, guest) {
   const body = await readBody(req);
   if (!body) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
+  if (store.isGuestMuted(guest)) return failCode(res, 'USER_MUTED');
+  if (rateLimited('invite:' + guest.id, 20, 3600000)) return failCode(res, 'RATE_LIMITED');
+  if (body.targetUserId === guest.id) return fail(res, 'PARAM_OUT_OF_RANGE', '不能邀请自己。');
   const target = store.guestById(body.targetUserId);
   if (!target) return fail(res, 'TARGET_NOT_FOUND', '找不到这个人。');
+  if (store.isGuestBanned(target)) return fail(res, 'TARGET_NOT_FOUND', '找不到这个人。');
   if (store.isBlockedEitherWay(guest.id, target.id)) return failCode(res, 'BLOCKED');
   const prof = db.profiles[guest.id] || store.defaultProfile(guest.id);
   const planned = Math.min(prof.durationMax, Math.max(prof.durationMin, 10));
@@ -2360,6 +2883,8 @@ async function handleInviteRespond(req, res, guest, id) {
   const body = await readBody(req) || {};
   const invite = db.invites.find((i) => i.id === id && i.toUserId === guest.id);
   if (!invite) return fail(res, 'TARGET_NOT_FOUND', '找不到这个邀请。');
+  if (invite.status !== 'pending') return fail(res, 'PHASE_MISMATCH', '这个邀请已经处理过了。');
+  if (store.isBlockedEitherWay(guest.id, invite.fromUserId)) return failCode(res, 'BLOCKED');
   if (body.dismiss) { invite.status = 'dismissed'; store.save(); return ok(res, { status: 'dismissed' }); }
   if (!body.accept) { invite.status = 'declined'; store.save(); return ok(res, { status: 'declined' }); }
   const room = store.rooms.get(invite.roomCode);
@@ -2374,8 +2899,11 @@ async function handleInviteRespond(req, res, guest, id) {
   if (interMin > interMax) return failCode(res, 'DURATION_NO_OVERLAP');
   room.plannedSeconds = Math.round(Math.min(interMax, Math.max(interMin, room.plannedSeconds / 60)) * 60);
   room.durationRange = { min: interMin, max: interMax };
+  if (memberOf(room, guest.id)) return fail(res, 'PHASE_MISMATCH', '你已经在这个房间里了。');
   const host = room.members[0];
   if (host) host.role = invite.roleOffer === 'controller' ? 'holder' : 'controller';
+  room.isPublic = false;
+  room.publicConsent = {};
   const m = addMember(room, guest.id, invite.roleOffer);
   m.rolePref = invite.roleOffer === 'controller' ? '说停' : '忍住';
   invite.status = 'accepted';
@@ -2400,34 +2928,43 @@ async function handleMatchEnter(req, res, guest) {
   if (body.rolePref !== undefined) prof.rolePref = normRolePref(body.rolePref);
   else prof.rolePref = normRolePref(prof.rolePref);
   if (store.matchPool.some((e) => e.guestId === guest.id)) {
-    return ok(res, { matched: false, waitingCount: store.matchPool.length });
+    return ok(res, { matched: false, waitingCount: store.matchPool.length, onlineCount: onlineCount() });
   }
+  const alreadyInMatch = [...store.rooms.values()].some((r) => r.mode === 'match'
+    && ['waiting', 'countdown', 'playing', 'stopped', 'sprinting', 'paused', 'awaiting_verdict'].includes(r.phase)
+    && memberOf(r, guest.id));
+  if (alreadyInMatch) return fail(res, 'PHASE_MISMATCH', '你已经在一局匹配里了。');
   for (let i = 0; i < store.matchPool.length; i++) {
     const cand = store.matchPool[i];
     if (cand.guestId === guest.id) continue;
     const candGuest = store.guestById(cand.guestId);
-    if (!candGuest) continue;
-    if (!matchCompatible(cand.profile, prof, cand.guestId, guest.id)) continue;
+    if (!candGuest || store.isGuestBanned(candGuest)) { store.matchPool.splice(i, 1); i--; continue; }
+    // 候选用最新资料匹配，不用入池快照（M9）
+    const candProf = Object.assign({}, db.profiles[cand.guestId] || cand.profile,
+      { rolePref: normRolePref(cand.profile.rolePref) });
+    if (!matchCompatible(candProf, prof, cand.guestId, guest.id)) continue;
     store.matchPool.splice(i, 1);
-    const interMin = Math.max(cand.profile.durationMin, prof.durationMin);
-    const interMax = Math.min(cand.profile.durationMax, prof.durationMax);
+    const interMin = Math.max(candProf.durationMin, prof.durationMin);
+    const interMax = Math.min(candProf.durationMax, prof.durationMax);
+    const plannedMinutes = Math.min(interMax, Math.max(interMin, 10));
     const room = createRoom({
       hostUserId: cand.guestId, mode: 'match',
-      durationMin: interMin, durationMax: interMax, plannedSeconds: 600, // matched games are fixed at 10 minutes
+      durationMin: interMin, durationMax: interMax, plannedSeconds: Math.round(plannedMinutes * 60),
     });
-    const [candRole, myRole] = assignRoles(cand.profile.rolePref, prof.rolePref);
-    const m1 = addMember(room, cand.guestId, candRole); m1.rolePref = cand.profile.rolePref;
+    const [candRole, myRole] = assignRoles(candProf.rolePref, prof.rolePref);
+    const m1 = addMember(room, cand.guestId, candRole); m1.rolePref = candProf.rolePref;
     const m2 = addMember(room, guest.id, myRole); m2.rolePref = prof.rolePref;
     emit(room, 'member_joined', cand.guestId, { guestId: cand.guestId, role: candRole });
     emit(room, 'member_joined', guest.id, { guestId: guest.id, role: myRole });
     return ok(res, {
-      matched: true, roomCode: room.code, yourRole: myRole, plannedSeconds: 600,
-      partner: { nickname: candGuest.nickname, displayNo: candGuest.displayNo, gender: cand.profile.genderSelf, line: cand.profile.preferredAddress || '' },
-      partnerAccepts: { durationRange: { min: cand.profile.durationMin, max: cand.profile.durationMax }, intensityCap: cand.profile.intensityCap, micPref: cand.profile.micPref },
+      matched: true, roomCode: room.code, yourRole: myRole, plannedSeconds: room.plannedSeconds,
+      onlineCount: onlineCount(), waitingCount: store.matchPool.length,
+      partner: { nickname: candGuest.nickname, displayNo: candGuest.displayNo, gender: candProf.genderSelf, line: candProf.preferredAddress || '' },
+      partnerAccepts: { durationRange: { min: candProf.durationMin, max: candProf.durationMax }, intensityCap: candProf.intensityCap, micPref: candProf.micPref },
     });
   }
   store.matchPool.push({ guestId: guest.id, enteredAt: Date.now(), profile: JSON.parse(JSON.stringify(prof)) });
-  return ok(res, { matched: false, waitingCount: store.matchPool.length });
+  return ok(res, { matched: false, waitingCount: store.matchPool.length, onlineCount: onlineCount() });
 }
 function handleMatchLeave(req, res, guest) {
   const idx = store.matchPool.findIndex((e) => e.guestId === guest.id);
@@ -2440,13 +2977,29 @@ function handleMatchLeave(req, res, guest) {
 function handleMatchStatus(req, res, guest) {
   const inPool = store.matchPool.some((e) => e.guestId === guest.id);
   for (const room of store.rooms.values()) {
-    if (room.mode === 'match' && room.phase !== 'dissolved' && memberOf(room, guest.id)) {
-      return ok(res, { inPool: false, matched: true, roomCode: room.code, phase: room.phase, waitingCount: store.matchPool.length });
+    if (room.mode === 'match' && !['dissolved', 'settled'].includes(room.phase) && memberOf(room, guest.id)) {
+      const me = memberOf(room, guest.id);
+      const peer = peerOf(room, guest.id);
+      const peerGuest = peer ? store.guestById(peer.guestId) : null;
+      const peerProf = peer ? (db.profiles[peer.guestId] || store.defaultProfile(peer.guestId)) : null;
+      return ok(res, {
+        inPool: false, matched: true, roomCode: room.code, phase: room.phase,
+        waitingCount: store.matchPool.length, onlineCount: onlineCount(),
+        yourRole: me ? me.role : null, plannedSeconds: room.plannedSeconds,
+        partner: peerGuest ? {
+          nickname: peerGuest.nickname, displayNo: peerGuest.displayNo,
+          gender: peerProf.genderSelf, line: peerProf.preferredAddress || '',
+        } : null,
+        partnerAccepts: peerProf ? {
+          durationRange: { min: peerProf.durationMin, max: peerProf.durationMax },
+          intensityCap: peerProf.intensityCap, micPref: peerProf.micPref,
+        } : null,
+      });
     }
   }
   const releasedAt = poolReleased.get(guest.id);
   return ok(res, {
-    inPool, matched: false, waitingCount: store.matchPool.length,
+    inPool, matched: false, waitingCount: store.matchPool.length, onlineCount: onlineCount(),
     released: !inPool && releasedAt && Date.now() - releasedAt < 5 * 60000 ? true : false,
   });
 }
@@ -2459,6 +3012,7 @@ async function handleLobbyShout(req, res, guest) {
   const text = String((body && body.text) || '').trim();
   if (!text || text.length > 100) return fail(res, 'PARAM_OUT_OF_RANGE', '喊话内容要在 1–100 字之间。');
   if (filtered(text)) return failCode(res, 'CONTENT_FILTERED');
+  if (rateLimited('shout:' + guest.id, 10, 60000)) return failCode(res, 'RATE_LIMITED');
   lobbyShouts.push({ id: uid('sh'), guestId: guest.id, nickname: guest.nickname, text, at: Date.now() });
   if (lobbyShouts.length > 50) lobbyShouts.splice(0, lobbyShouts.length - 50);
   return ok(res, { received: true, shouts: lobbyShouts.slice(-20) });
@@ -2468,12 +3022,18 @@ function handleLobbyPeople(req, res, guest, query) {
   const onlineOnly = query.get('onlineOnly') === '1';
   const joinableOnly = query.get('joinableOnly') === '1';
   const sort = query.get('sort') || 'newest';
-  const page = Math.max(1, Number(query.get('page') || 1));
-  const pageSize = Math.min(50, Math.max(1, Number(query.get('pageSize') || 20)));
+  const page = Math.max(1, Number(query.get('page')) || 1);
+  const pageSize = Math.min(50, Math.max(1, Number(query.get('pageSize')) || 20));
   const cutoff = Date.now() - 30 * 60000;
   let people = db.guests
-    .filter((g) => g.id !== guest.id && g.lastSeenAt > cutoff && !store.isBlockedEitherWay(guest.id, g.id))
-    .map((g) => ({ guest: g, profile: db.profiles[g.id] || store.defaultProfile(g.id) }));
+    .filter((g) => g.id !== guest.id && g.lastSeenAt > cutoff && !store.isBlockedEitherWay(guest.id, g.id)
+      && !store.isGuestBanned(g))
+    .map((g) => ({ guest: g, profile: db.profiles[g.id] || store.defaultProfile(g.id) }))
+    // 执行 visibility：关了在线可见/大厅可见的人不出现在大厅（M10）
+    .filter((x) => {
+      const vis = x.profile.visibility || {};
+      return vis.onlineVisible !== false && vis.lobbyVisible !== false;
+    });
   if (gender) people = people.filter((x) => x.profile.genderSelf === gender);
   if (onlineOnly) people = people.filter((x) => Date.now() - x.guest.lastSeenAt < 5 * 60000);
   if (joinableOnly) people = people.filter((x) => x.profile.waitingRoomEnabled);
@@ -2487,9 +3047,41 @@ function handleLobbyPeople(req, res, guest, query) {
     gender: x.profile.genderSelf, online: Date.now() - x.guest.lastSeenAt < 5 * 60000,
     rolePref: x.profile.rolePref, durationMin: x.profile.durationMin, durationMax: x.profile.durationMax,
     intensityCap: x.profile.intensityCap, line: x.profile.preferredAddress || '',
-    titleName: store.titleForExp(x.guest.expTotal).name,
+    titleName: (x.profile.visibility && x.profile.visibility.hideLevel)
+      ? '' : store.titleForExp(x.guest.expTotal).name,
   }));
-  return ok(res, { people: cards, total, onlineCount: onlineCount() });
+  return ok(res, { people: cards, total, onlineCount: onlineCount(), shouts: lobbyShouts.slice(-20) });
+}
+
+/* ---------------- 举报用户（前端三处「举报 TA」真落库） ---------------- */
+async function handleReportUser(req, res, guest) {
+  if (!featureOn('report')) return fail(res, 'FEATURE_OFF', '举报入口当前已关闭。');
+  if (rateLimited('report:' + guest.id, 20, 3600000)) return failCode(res, 'RATE_LIMITED');
+  const body = await readBody(req);
+  if (!body) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
+  const targetId = body.targetUserId || body.targetId || null;
+  const roomCode = typeof body.roomCode === 'string' && /^[A-Z0-9]{6}$/.test(body.roomCode) ? body.roomCode : null;
+  let resolvedTarget = targetId;
+  if (!resolvedTarget && roomCode) {
+    const room = store.rooms.get(roomCode);
+    const peer = room ? peerOf(room, guest.id) : null;
+    if (peer) resolvedTarget = peer.guestId;
+  }
+  if (resolvedTarget === guest.id) return fail(res, 'PARAM_OUT_OF_RANGE', '不能举报自己。');
+  if (resolvedTarget && !store.guestById(resolvedTarget)) return fail(res, 'TARGET_NOT_FOUND', '找不到这个人。');
+  if (!resolvedTarget && !roomCode) return fail(res, 'PARAM_OUT_OF_RANGE', '请说明要举报谁。');
+  const reason = String(body.reason || '用户举报').trim().slice(0, 200);
+  const detail = String(body.detail || '').trim().slice(0, 500);
+  if (filtered(reason) || filtered(detail)) return failCode(res, 'CONTENT_FILTERED');
+  const report = {
+    id: uid('rp'), reporterId: guest.id, targetUserId: resolvedTarget, deckId: null,
+    roomCode, gameId: body.gameId ? String(body.gameId).slice(0, 40) : null,
+    reason, detail, status: 'pending', handlerId: null, conclusion: '',
+    handledAt: 0, createdAt: Date.now(),
+  };
+  db.reports.push(report);
+  store.save();
+  return ok(res, { received: true, reportId: report.id });
 }
 
 /* ==================================================================== admin auth & helpers */
@@ -2523,6 +3115,9 @@ function sessionAdmin(req) {
   if (!admin || admin.status !== 'active') return null;
   return { admin, token, permissions: permissionsFor(admin.role) };
 }
+function revokeAdminSessions(adminId) {
+  for (const [token, sess] of adminSessions) if (sess.adminId === adminId) adminSessions.delete(token);
+}
 /** Returns the session context or null (and sends the error response). */
 function requireAdmin(req, res, permission) {
   const ctx = sessionAdmin(req);
@@ -2536,7 +3131,7 @@ function adminAudit(req, admin, action, targetType, targetId, before, after) {
     targetType: targetType || null, targetId: targetId || null,
     before: before == null ? null : brief(before),
     after: after == null ? null : brief(after),
-    ip: String(req.socket && req.socket.remoteAddress || ''),
+    ip: clientIp(req),
     userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
   });
 }
@@ -2579,7 +3174,8 @@ function paging(query, defSize, maxSize) {
   return { page, pageSize };
 }
 function csvCell(v) {
-  const s = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  let s = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // CSV 公式注入防护（S11）
   return '"' + s.replace(/"/g, '""') + '"';
 }
 function toCsv(rows, fields) {
@@ -2590,7 +3186,8 @@ function toCsv(rows, fields) {
 function adminUserView(g) {
   return {
     id: g.id, nickname: g.nickname, displayNo: g.displayNo,
-    status: g.status || 'active', banUntil: g.banUntil || 0,
+    status: store.isGuestBanned(g) ? 'banned' : store.isGuestMuted(g) ? 'muted' : 'active',
+    banUntil: g.banUntil || 0,
     muteUntil: g.muteUntil || 0, sanctionReason: g.sanctionReason || '',
     expTotal: g.expTotal || 0, titleLevel: g.titleLevel || 1,
     titleName: store.titleForExp(g.expTotal || 0).name,
@@ -2609,7 +3206,7 @@ function adminDeckView(d) {
     reviewedBy: d.reviewedBy || null, reportCount: d.reportCount || 0,
     likeCount: d.likeCount || 0, importCount: d.importCount || 0,
     itemCount: (d.items || []).length, empty: !deckUsable(d),
-    alsoOfficial: d.type === 'card' && d.alsoOfficial !== false,
+    alsoOfficial: (d.type === 'card' || d.type === 'reply') && d.alsoOfficial !== false,
     inUseCount: db.userDecks.filter((r) => r.deckId === d.id && r.relation === 'in_use').length,
     createdAt: d.createdAt, updatedAt: d.updatedAt,
   };
@@ -2627,9 +3224,13 @@ function sprintCopiesIssue(copies, needEnabled) {
 async function handleAdminLogin(req, res) {
   const body = await readBody(req);
   if (!body || !body.username || !body.password) return fail(res, 'PARAM_OUT_OF_RANGE', '请输入账号和密码。');
-  if (rateLimited('admin-login:' + (req.socket.remoteAddress || ''), 10, 60000)) return failCode(res, 'RATE_LIMITED');
-  const admin = store.findAdminByUsername(body.username);
-  if (!admin || admin.status !== 'active' || !store.verifyAdminPassword(admin, body.password)) {
+  if (rateLimited('admin-login:' + clientIp(req), 10, 60000)) return failCode(res, 'RATE_LIMITED');
+  const admin = store.findAdminByUsername(String(body.username).slice(0, 40));
+  // 不存在用户也走一次 scrypt，抹平时序侧信道
+  const passwordOk = admin
+    ? store.verifyAdminPassword(admin, String(body.password).slice(0, 128))
+    : store.verifyAdminPassword({ salt: '0'.repeat(32), passwordHash: '0'.repeat(128) }, String(body.password).slice(0, 128));
+  if (!admin || admin.status !== 'active' || !passwordOk) {
     return failCode(res, 'ADMIN_LOGIN_FAILED');
   }
   const token = crypto.randomBytes(24).toString('hex');
@@ -2670,25 +3271,24 @@ async function handleAdminPostConfig(req, res, ctx) {
   const body = await readBody(req);
   if (!body || !body.config || typeof body.config !== 'object') return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
   if (configFiltered(body.config)) return failCode(res, 'CONTENT_FILTERED');
+  const sensIn = body.config.sensitive;
+  if (sensIn && typeof sensIn.contactRe === 'string' && sensIn.contactRe) {
+    try { new RegExp(sensIn.contactRe, 'i'); }
+    catch (e) { return fail(res, 'PARAM_OUT_OF_RANGE', '敏感词联系方式正则不合法：' + e.message); }
+  }
   const publish = !!body.publish;
   if (publish && !ctx.permissions.includes('config.publish')) return failCode(res, 'FORBIDDEN');
   if (body.note != null && filtered(body.note)) return failCode(res, 'CONTENT_FILTERED');
   // a saved config always keeps a fallback line; publishing additionally needs one enabled line
-  const copiesIssue = sprintCopiesIssue(body.config.sprint && body.config.sprint.copies, publish);
+  const copiesIssue = body.config.sprint && Array.isArray(body.config.sprint.copies)
+    ? sprintCopiesIssue(body.config.sprint.copies, publish) : '';
   if (copiesIssue) return fail(res, 'PARAM_OUT_OF_RANGE', copiesIssue);
-  let official = store.officialContent();
   const officialIgnored = [];
-  // the official card / line pools must never be emptied from the console
   const hasContent = (list) => Array.isArray(list) && list.some((x) => x && String(x.body || '').trim());
-  const officialCards = hasContent(body.config.officialCards) ? body.config.officialCards : null;
-  const officialLines = hasContent(body.config.officialLines) ? body.config.officialLines : null;
-  const officialReplies = hasContent(body.config.officialReplies) ? body.config.officialReplies : null;
-  if (Array.isArray(body.config.officialCards) && !officialCards) officialIgnored.push('officialCards');
-  if (Array.isArray(body.config.officialLines) && !officialLines) officialIgnored.push('officialLines');
-  if (Array.isArray(body.config.officialReplies) && !officialReplies) officialIgnored.push('officialReplies');
-  if (publish && (officialCards || officialLines || officialReplies)) {
-    official = store.setOfficialContent(officialCards, officialLines, officialReplies);
-  }
+  if (Array.isArray(body.config.officialCards) && !hasContent(body.config.officialCards)) officialIgnored.push('officialCards');
+  if (Array.isArray(body.config.officialLines) && !hasContent(body.config.officialLines)) officialIgnored.push('officialLines');
+  if (Array.isArray(body.config.officialReplies) && !hasContent(body.config.officialReplies)) officialIgnored.push('officialReplies');
+  // 官方池由 publishConfig 与配置同事务落盘，不再先改池后存配置（M12）
   const before = { version: db.config.version, config: store.effectiveConfig() };
   const result = store.saveAdminConfig(body.config, publish, {
     publishedBy: ctx.admin.username, note: String(body.note || '').slice(0, 200),
@@ -2698,7 +3298,7 @@ async function handleAdminPostConfig(req, res, ctx) {
     { version: result.version, published: publish });
   return ok(res, {
     config: result.config,
-    official,
+    official: store.officialContent(),
     officialIgnored,
     version: result.version,
     publishedVersion: Number(db.config.publishedVersion) || 0,
@@ -2752,6 +3352,7 @@ async function handleAdminAdminPassword(req, res, ctx, id) {
   try {
     store.updateAdminPassword(id, body.password);
   } catch (e) { return fail(res, 'PARAM_OUT_OF_RANGE', '密码至少 6 位。'); }
+  revokeAdminSessions(id); // 改密吊销旧 session（M11/S14）
   adminAudit(req, ctx.admin, 'admin.password', 'admin', id, { username: target.username }, { username: target.username });
   return ok(res, { updated: true });
 }
@@ -2764,8 +3365,14 @@ async function handleAdminAdminStatus(req, res, ctx, id) {
   if (!['active', 'disabled'].includes(status)) return fail(res, 'PARAM_OUT_OF_RANGE', '状态不合法。');
   const target = store.findAdminById(id);
   if (!target) return fail(res, 'TARGET_NOT_FOUND', '找不到该管理员。');
+  if (status === 'disabled' && target.role === 'super_admin') {
+    const activeSupers = db.admins.filter((a) => a.role === 'super_admin' && a.status === 'active');
+    if (activeSupers.length <= 1) return fail(res, 'FORBIDDEN', '不能禁用最后一个超级管理员。');
+  }
   const before = { status: target.status };
-  store.setAdminStatus(id, status);
+  try { store.setAdminStatus(id, status); }
+  catch (e) { return fail(res, 'FORBIDDEN', '不能禁用最后一个超级管理员。'); }
+  if (status === 'disabled') revokeAdminSessions(id);
   adminAudit(req, ctx.admin, 'admin.status', 'admin', id, before, { status });
   return ok(res, { updated: true });
 }
@@ -2776,6 +3383,7 @@ function handleAdminDeleteAdmin(req, res, ctx, id) {
   const activeSupers = db.admins.filter((a) => a.role === 'super_admin' && a.status === 'active');
   if (target.role === 'super_admin' && activeSupers.length <= 1) return fail(res, 'FORBIDDEN', '不能删除最后一个超级管理员。');
   store.deleteAdmin(id);
+  revokeAdminSessions(id);
   adminAudit(req, ctx.admin, 'admin.delete', 'admin', id, { username: target.username }, null);
   return ok(res, { deleted: true });
 }
@@ -3075,52 +3683,81 @@ function handleAdminExport(req, res) {
     fields = ['id', 'userId', 'type', 'body', 'nicknameOpt', 'status', 'reply', 'handlerId', 'createdAt', 'handledAt'];
     rows = db.feedback;
   } else return fail(res, 'PARAM_OUT_OF_RANGE', '不支持的导出类型。');
-  const text = format === 'json' ? JSON.stringify(rows, null, 2) : toCsv(rows, fields);
-  res.writeHead(200, {
+  const safeRows = format === 'json'
+    ? rows.map((r) => {
+        const out = {};
+        for (const f of fields) out[f] = r[f];
+        return out;
+      })
+    : rows;
+  const text = format === 'json' ? JSON.stringify(safeRows, null, 2) : toCsv(rows, fields);
+  res.writeHead(200, Object.assign({
     'Content-Type': format === 'json' ? 'application/json; charset=utf-8' : 'text/csv; charset=utf-8',
     'Content-Disposition': 'attachment; filename="' + type + '.' + format + '"',
-  });
+  }, SECURITY_HEADERS));
   return res.end(text);
 }
 
 /* ---------------- effective public config (schedules + gray) */
 
-function getEffectivePublicConfig(req) {
-  const base = store.publicConfig();
-  const now = Date.now();
-  // Scheduled overrides merge into a copy; published data is never mutated.
-  for (const s of (base.schedules || [])) {
-    if (!s || s.enabled === false) continue;
-    if (!(s.startsAt <= now && now <= s.endsAt)) continue;
-    const ov = s.override || {};
-    if (Array.isArray(ov.announcements)) base.announcements = ov.announcements;
-    if (ov.texts && typeof ov.texts === 'object') base.texts = Object.assign({}, base.texts, ov.texts);
-    for (const k of ['quick', 'emojis', 'cheers', 'style', 'edge']) {
-      if (ov[k] != null) base[k] = ov[k];
-    }
+function mergePublicOverride(base, override) {
+  if (!override || typeof override !== 'object') return base;
+  const out = Object.assign({}, base);
+  for (const k of ['announcements', 'quick', 'emojis', 'cheers', 'style', 'stageFx',
+    'sprintFx', 'stage', 'layout', 'sound', 'sprint', 'edge']) {
+    if (override[k] !== undefined) out[k] = override[k];
   }
-  let gray = false;
-  const grayFeature = base.features && base.features.gray;
-  if (grayFeature && grayFeature.enabled) {
-    const key = req.headers['x-guest-key'];
-    const guest = store.guestByKey(key);
+  if (override.texts && typeof override.texts === 'object') {
+    out.texts = Object.assign({}, base.texts || {}, override.texts);
+  }
+  if (override.features && typeof override.features === 'object') {
+    const f = Object.assign({}, base.features || {});
+    for (const k of ['maintenance', 'registrationPaused', 'matchingPaused',
+      'sprint', 'officialContent', 'report', 'feedback', 'danmaku']) {
+      if (typeof override.features[k] === 'boolean') f[k] = override.features[k];
+    }
+    out.features = f;
+  }
+  return out;
+}
+function getEffectivePublicConfig(req) {
+  const full = store.effectiveConfig();
+  let base = store.publicConfigView(full);
+  const now = Date.now();
+  // 定时 override 支持全部公开字段（含布局/舞台/声音/冲刺，P6）
+  for (const sch of (full.schedules || [])) {
+    if (!sch || sch.enabled === false) continue;
+    if (!(sch.startsAt <= now && now <= sch.endsAt)) continue;
+    base = mergePublicOverride(base, sch.override);
+  }
+  const grayFeature = full.features && full.features.gray;
+  const grayCfg = full.grayConfig && typeof full.grayConfig === 'object' ? full.grayConfig : null;
+  const grayOn = (grayFeature && grayFeature.enabled) || (grayCfg && grayCfg.enabled);
+  if (grayOn) {
+    const guest = store.guestByKey(req.headers['x-guest-key']);
     if (guest) {
-      const whitelist = Array.isArray(grayFeature.whitelist) ? grayFeature.whitelist : [];
-      const pct = Math.min(100, Math.max(0, Number(grayFeature.percent) || 0));
+      const whitelist = (grayCfg && Array.isArray(grayCfg.whitelist) && grayCfg.whitelist.length)
+        ? grayCfg.whitelist
+        : (grayFeature && Array.isArray(grayFeature.whitelist) ? grayFeature.whitelist : []);
+      const pct = Math.min(100, Math.max(0, Number(
+        grayCfg && grayCfg.percent != null ? grayCfg.percent : grayFeature && grayFeature.percent) || 0));
       let hit = whitelist.includes(guest.id);
       if (!hit && pct > 0) {
         const hash = crypto.createHash('sha256').update(String(guest.id)).digest();
         hit = (hash.readUInt32BE(0) % 100) < pct;
       }
       if (hit) {
-        const gc = base.grayConfig && typeof base.grayConfig === 'object' ? base.grayConfig : base;
-        return { config: Object.assign({}, gc, { version: base.version }), gray: true };
+        const merged = mergePublicOverride(base, grayCfg && grayCfg.config);
+        merged.version = base.version;
+        merged.publishedVersion = base.publishedVersion;
+        return { config: merged, gray: true };
       }
     }
   }
   return { config: base, gray: false };
 }
 
+const trafficCounts = {};
 /* ==================================================================== router */
 
 const server = http.createServer(async (req, res) => {
@@ -3139,6 +3776,7 @@ const server = http.createServer(async (req, res) => {
         registrationPaused: !!f.registrationPaused,
         matchingPaused: !!f.matchingPaused,
         configVersion: Number(db.config.version) || 0,
+        traffic: trafficCounts,
       });
     }
     // public configuration & announcements stay public (schedules / gray applied)
@@ -3255,14 +3893,31 @@ const server = http.createServer(async (req, res) => {
       return handleAdminExport(req, res);
     }
     if (pathname === '/api/admin/official' && method === 'POST') {
-      const ctx = requireAdmin(req, res, 'config.edit'); if (!ctx) return;
+      const ctx = requireAdmin(req, res, 'config.publish'); if (!ctx) return;
       const body = await readBody(req);
       if (!body) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
-      if (configFiltered({ announcements: body.cards, texts: body.lines })) return failCode(res, 'CONTENT_FILTERED');
-      return ok(res, { official: store.setOfficialContent(body.cards, body.lines) });
+      // 走正式发布链路：版本+历史+审计齐全，官方文案豁免敏感词（与配置路径一致，M12/S10）
+      const cfg = store.configView();
+      if (Array.isArray(body.cards)) cfg.officialCards = body.cards;
+      if (Array.isArray(body.lines)) cfg.officialLines = body.lines;
+      if (Array.isArray(body.replies)) cfg.officialReplies = body.replies;
+      const before = { version: db.config.version };
+      const result = store.saveAdminConfig(cfg, true, {
+        publishedBy: ctx.admin.username, note: '官方内容发布',
+      });
+      applyRuntimeConfig();
+      adminAudit(req, ctx.admin, 'config.publish', 'config', 'official', before, { version: result.version });
+      return ok(res, { official: store.officialContent(), version: result.version });
     }
 
-    if (pathname === '/api/traffic' && method === 'POST') { await readBody(req); return ok(res, {}); }
+    if (pathname === '/api/traffic' && method === 'POST') {
+      const body = await readBody(req);
+      const event = String((body && body.event) || '').slice(0, 40);
+      if (event && !rateLimited('traffic:' + clientIp(req), 120, 60000)) {
+        trafficCounts[event] = (trafficCounts[event] || 0) + 1;
+      }
+      return ok(res, {});
+    }
 
     // static files (the SPA) are public — no guest identity required
     if (!pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
@@ -3285,6 +3940,7 @@ const server = http.createServer(async (req, res) => {
     /* 文案敏感词预检不要求游客身份：管理员只登后台/游客凭证失效时旧版前端
        会把 ADULT_REQUIRED 误报成「冲刺文案包含不合适内容」，免身份后旧缓存也能保存 */
     if (pathname === '/api/content/check' && method === 'POST') {
+      if (rateLimited('content-check:' + clientIp(req), 120, 60000)) return failCode(res, 'RATE_LIMITED');
       const body = await readBody(req);
       if (!body) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
       return ok(res, { filtered: filtered(String(body.text || '').slice(0, 200)) });
@@ -3299,12 +3955,25 @@ const server = http.createServer(async (req, res) => {
     if ((pathname === '/api/voice-sample' || pathname === '/api/voice-sample/') && method === 'POST') return await handleVoiceSamplePost(req, res, guest);
     if (pathname === '/api/friend-identity' && method === 'POST') return await handleFriendIdentity(req, res, guest);
     if (pathname === '/api/feedback' && method === 'POST') {
+      if (!featureOn('feedback')) return fail(res, 'FEATURE_OFF', '反馈入口当前已关闭。');
+      if (store.isGuestMuted(guest)) return failCode(res, 'USER_MUTED');
+      if (rateLimited('feedback:' + guest.id, 10, 3600000)) return failCode(res, 'RATE_LIMITED');
       const body = await readBody(req);
       if (!body) return fail(res, 'PARAM_OUT_OF_RANGE', '请求格式不对。');
-      if (filtered(body.body || '')) return failCode(res, 'CONTENT_FILTERED');
-      db.feedback.push({ id: uid('fb'), type: String(body.type || '其他'), body: String(body.body || ''), nicknameOpt: body.nicknameOpt || null, userId: guest.id, createdAt: Date.now() });
+      const fbBody = String(body.body || '').trim().slice(0, 1000);
+      const fbType = String(body.type || '其他').trim().slice(0, 30);
+      const fbNick = body.nicknameOpt ? String(body.nicknameOpt).trim().slice(0, 30) : null;
+      if (!fbBody) return fail(res, 'PARAM_OUT_OF_RANGE', '反馈内容不能为空。');
+      if (filtered(fbBody) || filtered(fbType) || (fbNick && filtered(fbNick))) return failCode(res, 'CONTENT_FILTERED');
+      db.feedback.push({ id: uid('fb'), type: fbType, body: fbBody, nicknameOpt: fbNick, userId: guest.id, status: 'pending', handlerId: null, reply: '', handledAt: 0, createdAt: Date.now() });
       store.save();
       return ok(res, { received: true });
+    }
+    if (pathname === '/api/report' && method === 'POST') return await handleReportUser(req, res, guest);
+    if (pathname === '/api/feedback/mine' && method === 'GET') {
+      const mine = db.feedback.filter((f) => f.userId === guest.id).slice(-20).reverse()
+        .map((f) => ({ id: f.id, type: f.type, body: f.body, status: f.status || 'pending', reply: f.reply || '', createdAt: f.createdAt }));
+      return ok(res, { feedback: mine });
     }
     if (pathname === '/api/profile' && method === 'GET') return ok(res, { profile: profileView(guest) });
     if (pathname === '/api/profile' && method === 'POST') return await handleProfileSave(req, res, guest);
@@ -3341,16 +4010,16 @@ const server = http.createServer(async (req, res) => {
     if (invMatch && method === 'POST') return await handleInviteRespond(req, res, guest, decodeURIComponent(invMatch[1]));
 
     if (pathname === '/api/match/enter' && method === 'POST') {
-      await readBody(req);
-      if (features.matchingPaused) return failCode(res, 'MATCHING_PAUSED');
+      if (features.matchingPaused) { await readBody(req); return failCode(res, 'MATCHING_PAUSED'); }
       return await handleMatchEnter(req, res, guest);
     }
     if (pathname === '/api/match/leave' && method === 'POST') { await readBody(req); return handleMatchLeave(req, res, guest); }
     if (pathname === '/api/match/status' && method === 'GET') return handleMatchStatus(req, res, guest);
     if (pathname === '/api/lobby/people' && method === 'GET') return handleLobbyPeople(req, res, guest, query);
     if (pathname === '/api/lobby/shout' && method === 'POST') return await handleLobbyShout(req, res, guest);
+    if (pathname === '/api/lobby/shout' && method === 'GET') return ok(res, { shouts: lobbyShouts.slice(-20) });
 
-    if (pathname.startsWith('/api/')) return fail(res, 'PARAM_OUT_OF_RANGE', '未知的接口路径。');
+    if (pathname.startsWith('/api/')) return fail(res, 'TARGET_NOT_FOUND', '未知的接口路径。');
     return serveStatic(req, res, pathname);
   } catch (e) {
     return fail(res, 'INTERNAL', '服务端出错了，请重试。');
@@ -3364,10 +4033,15 @@ const indexFile = path.join(PUBLIC_DIR, 'index.html');
 if (!fs.existsSync(indexFile)) {
   fs.writeFileSync(indexFile, '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>等我说停</title></head><body><p>等我说停 · 后端 API 已运行。前端页面由前端构建提供。</p></body></html>');
 }
+server.headersTimeout = 30000;
+server.requestTimeout = 60000;
 if (require.main === module) {
-  // drop decks that hold no content: they can no longer be created, and are unusable
-  const pruned = store.pruneEmptyDecks();
-  if (pruned) console.log('pruned ' + pruned + ' empty deck(s)');
+  for (const sig of ['SIGTERM', 'SIGINT']) {
+    process.on(sig, () => {
+      try { store.save(true); } catch (e) { console.error('[store] 退出落盘失败：' + e.message); }
+      process.exit(0);
+    });
+  }
   server.listen(PORT, () => {
     console.log('lmt-replica backend listening on http://localhost:' + PORT);
   });

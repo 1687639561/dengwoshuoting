@@ -43,7 +43,19 @@ function randomRecoveryCode() {
   return g() + '-' + g() + '-' + g();
 }
 function randomDisplayNo() {
-  return '#' + (1000 + Math.floor(Math.random() * 9000));
+  // 6 位数字空间 + 与现有游客查重，避免百人量级碰撞
+  for (let i = 0; i < 50; i++) {
+    const no = '#' + (100000 + Math.floor(Math.random() * 900000));
+    if (typeof db === 'undefined' || !db.guests.some((g) => g.displayNo === no)) return no;
+  }
+  return '#' + Date.now().toString().slice(-6);
+}
+function uniqueShareCode() {
+  for (let i = 0; i < 50; i++) {
+    const code = randomCode(6);
+    if (typeof db === 'undefined' || !db.decks.some((d) => d.shareCode === code)) return code;
+  }
+  return randomCode(8);
 }
 function pairKeyOf(a, b) {
   return [a, b].sort().join(':');
@@ -74,13 +86,32 @@ function titleForExp(exp) {
   return t;
 }
 /** Replace the active title table in place so every exported reference stays valid. */
+const DEFAULT_TITLES = TITLES.map((t) => Object.assign({}, t));
+function cleanTitles(list) {
+  if (!Array.isArray(list)) return [];
+  const byLevel = new Map();
+  list.forEach((t, i) => {
+    if (!t || typeof t !== 'object') return;
+    const name = String(t.name || '').trim().slice(0, 20);
+    if (!name) return;
+    let level = Math.round(Number(t.level));
+    if (!Number.isFinite(level) || level < 1) level = i + 1;
+    // 后台格式「等级|称号|说明」没有 exp：按等级取默认阈值（超表则递增），带 exp 的以 exp 为准
+    let exp = Number(t.exp);
+    if (!Number.isFinite(exp) || exp < 0) {
+      const d = DEFAULT_TITLES.find((x) => x.level === level);
+      exp = d ? d.exp : DEFAULT_TITLES[DEFAULT_TITLES.length - 1].exp + (level - DEFAULT_TITLES.length) * 500;
+    }
+    byLevel.set(level, { level, name, desc: String(t.desc || '').slice(0, 60), exp: Math.round(exp) });
+  });
+  const clean = [...byLevel.values()].sort((a, b) => a.exp - b.exp || a.level - b.level);
+  // 阈值必须严格递增，否则高等级永远够不着
+  for (let i = 1; i < clean.length; i++) if (clean[i].exp <= clean[i - 1].exp) clean[i].exp = clean[i - 1].exp + 1;
+  if (clean.length) clean[0].exp = Math.min(clean[0].exp, 0);
+  return clean.slice(0, 50);
+}
 function setTitles(list) {
-  if (!Array.isArray(list) || !list.length) return false;
-  const clean = list
-    .filter((t) => t && typeof t === 'object' && Number.isFinite(Number(t.exp)))
-    .map((t) => ({ level: Number(t.level) || 1, name: String(t.name || '').slice(0, 20), exp: Number(t.exp) }))
-    .sort((a, b) => a.exp - b.exp)
-    .filter((t) => t.name);
+  const clean = cleanTitles(list);
   if (!clean.length) return false;
   TITLES.length = 0;
   for (const t of clean) TITLES.push(t);
@@ -97,6 +128,11 @@ function defaultFeatures() {
     maintenance: false,
     registrationPaused: false,
     matchingPaused: false,
+    sprint: true,
+    officialContent: true,
+    report: true,
+    feedback: true,
+    danmaku: true,
     gray: { enabled: false, percent: 0, whitelist: [] },
   };
 }
@@ -106,8 +142,7 @@ function defaultRules() {
     tickMs: 100, sampleMs: 1000, countdownMs: 3000, reconnectGraceMs: 300000,
     waitingTtlMs: 30 * 60000, settledRetentionMs: 10 * 60000,
     matchTimeoutMs: 60000, waitlistConfirmMs: 30000,
-    kAnchorBpm: 55, kAnchor: 0.13, kExponent: 0.72, durationScaleCap: 3,
-    drainRate: 3.3, ebbRate: 8, ebbDecay: 0.5, sprintRateBase: 3.0, sprintRateMax: 4.2,
+    drainRate: 3.3, ebbRate: 8, ebbDecay: 0.5,
     expBase: 8, expPerSecondDivisor: 9, expPerHold: 4, expPerSprint: 3,
     expAllowedBonus: 5, expCap: 80,
   };
@@ -133,9 +168,9 @@ function defaultAdminConfig() {
     style: { mode: 'fixed', styleId: 'N01' },
     stageFx: { preset: 'velvet', layers: { lights: true, kick: true, background: true, particles: false } },
     sprintFx: { preset: 'classic', layers: { rings: true, flow: true, particles: true, orbit: true, copy: true, shock: false, rays: false, vortex: false, bloom: false } },
-    /* 舞台样式：original=原版大字舞台（默认），live2d=Live2D 舞台；live2d 为其效果开关 */
+    /* 舞台样式：live2d=Live2D 舞台（默认），original=原版大字舞台；live2d 为其效果开关 */
     stage: { mode: 'live2d', live2d: { fxMaster: true, frequencyFx: true, splash: true, bubbles: true } },
-    /* 对局布局：original=原版布局（默认），live=直播布局；后台「布局设置」模块切换 */
+    /* 对局布局：live=直播布局（默认），original=原版布局；后台「布局设置」模块切换 */
     layout: 'live',
     /* 节拍声音：classic/muyu/drum/heartbeat/tick/drop，后台「声音设置」切换 */
     sound: { beatStyle: 'classic' },
@@ -153,35 +188,73 @@ function defaultAdminConfig() {
   };
 }
 
-function normalizeAdminConfig(input, depth) {
-  depth = depth || 0;
-  const base = defaultAdminConfig();
-  if (!input || typeof input !== 'object') return base;
-  const out = Object.assign(base, {});
+/* 清洗官方卡/说一句/回应卡数组（null 元素安全，正文上限 200 字不再静默砍到 60） */
+function cleanOfficialList(list, kind) {
+  if (!Array.isArray(list)) return null;
+  return list.slice(0, 300).filter((x) => x && typeof x === 'object').map((x, i) => {
+    const body = String(x.body || '').slice(0, 200);
+    if (kind === 'card') return {
+      id: String(x.id || 'card_' + i).slice(0, 40),
+      category: String(x.category || '继续').slice(0, 24), body,
+      opennessReq: String(x.opennessReq || '不用').slice(0, 24), sortOrder: i,
+    };
+    if (kind === 'line') return {
+      id: String(x.id || 'line_' + i).slice(0, 40),
+      zone: ['说停用', '忍住用'].includes(x.zone) ? x.zone : '说停用',
+      category: String(x.category || '命令').slice(0, 24), body, sortOrder: i,
+    };
+    return {
+      id: String(x.id || 'reply_' + i).slice(0, 40),
+      category: String(x.category || '撒个娇').slice(0, 24), body,
+      audience: 'holder', sortOrder: i,
+    };
+  }).filter((x) => x.body.trim());
+}
+
+/**
+ * normalizeAdminConfig(input, opts)
+ * opts.base   部分保存的底：缺失字段保留 base 现行值，不再打回默认（M21/B10）
+ * opts.sparse 稀疏模式（灰度/定时 override）：只保留 input 实际给出的字段，
+ *             合并时不会用默认值盖掉主配置（B3/P6）
+ */
+function normalizeAdminConfig(input, opts) {
+  opts = opts || {};
+  const sparse = !!opts.sparse;
+  const base = sparse ? {} : clone(opts.base && typeof opts.base === 'object' ? opts.base : defaultAdminConfig());
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return sparse ? {} : base;
+  const out = base;
   const num = (v, d, lo, hi) => {
     const n = Number(v);
     return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
   };
+  const has = (k) => input[k] !== undefined;
   if (Array.isArray(input.announcements)) {
-    out.announcements = input.announcements.slice(0, 20).map((a, i) => ({
-      id: String(a.id || 'a' + (i + 1)),
-      title: String(a.title || '').slice(0, 40),
-      body: String(a.body || '').slice(0, 160),
-      publishedAt: Number(a.publishedAt) || Date.now(),
-    })).filter((a) => a.title || a.body);
+    out.announcements = input.announcements.slice(0, 20)
+      .filter((a) => a && typeof a === 'object')
+      .map((a, i) => ({
+        id: String(a.id || 'a' + (i + 1)),
+        title: String(a.title || '').slice(0, 60),
+        body: String(a.body || '').slice(0, 400),
+        publishedAt: Number(a.publishedAt) || Date.now(),
+      })).filter((a) => a.title || a.body);
   }
-  if (input.texts && typeof input.texts === 'object') {
-    const texts = {};
-    for (const [k, v] of Object.entries(input.texts)) texts[String(k).slice(0, 40)] = String(v == null ? '' : v).slice(0, 200);
+  if (input.texts && typeof input.texts === 'object' && !Array.isArray(input.texts)) {
+    const texts = sparse ? {} : Object.assign({}, out.texts || {});
+    for (const [k, v] of Object.entries(input.texts).slice(0, 200)) {
+      texts[String(k).slice(0, 60)] = String(v == null ? '' : v).slice(0, 500);
+    }
     out.texts = texts;
   }
   if (input.quick && typeof input.quick === 'object') {
-    const clean = (arr) => Array.isArray(arr) ? arr.slice(0, 40).map((x) => String(x).slice(0, 48)).filter(Boolean) : [];
+    const clean = (arr) => Array.isArray(arr) ? arr.slice(0, 40).map((x) => String(x).slice(0, 64)).filter(Boolean) : [];
     out.quick = { run: clean(input.quick.run), stop: clean(input.quick.stop) };
   }
-  if (Array.isArray(input.emojis)) out.emojis = input.emojis.slice(0, 40).map((x) => String(x).slice(0, 8)).filter(Boolean);
+  if (Array.isArray(input.emojis)) {
+    // 按码点截断，避免截坏 ZWJ 组合表情
+    out.emojis = input.emojis.slice(0, 40).map((x) => [...String(x)].slice(0, 8).join('')).filter(Boolean);
+  }
   if (input.cheers && typeof input.cheers === 'object') {
-    const clean = (arr) => Array.isArray(arr) ? arr.slice(0, 40).map((x) => String(x).slice(0, 32)).filter(Boolean) : [];
+    const clean = (arr) => Array.isArray(arr) ? arr.slice(0, 40).map((x) => String(x).slice(0, 48)).filter(Boolean) : [];
     out.cheers = { praise: clean(input.cheers.praise), tease: clean(input.cheers.tease), watch: clean(input.cheers.watch) };
   }
   if (input.style && typeof input.style === 'object') {
@@ -191,88 +264,130 @@ function normalizeAdminConfig(input, depth) {
     };
   }
   if (input.sprint && typeof input.sprint === 'object') {
-    const s = input.sprint;
+    const sp = input.sprint;
+    const prev = (!sparse && out.sprint && typeof out.sprint === 'object') ? out.sprint : {};
     const effects = {};
-    for (const k of ['rings', 'flow', 'particles', 'orbit', 'copy']) effects[k] = s.effects && s.effects[k] !== false;
+    for (const k of ['rings', 'flow', 'particles', 'orbit', 'copy']) {
+      effects[k] = sp.effects && typeof sp.effects[k] === 'boolean' ? sp.effects[k]
+        : prev.effects && typeof prev.effects[k] === 'boolean' ? prev.effects[k] : true;
+    }
     out.sprint = {
-      durationSec: num(s.durationSec, 20, 10, 60),
-      stepSec: num(s.stepSec, 5, 1, 30),
-      minSec: num(s.minSec, 10, 5, 60),
-      maxSec: num(s.maxSec, 60, 10, 180),
-      dwellBeats: num(s.dwellBeats, 2, 1, 4),
-      randomMode: s.randomMode === 'uniform' ? 'uniform' : 'weighted',
+      durationSec: num(sp.durationSec, prev.durationSec != null ? prev.durationSec : 20, 10, 60),
+      stepSec: num(sp.stepSec, prev.stepSec != null ? prev.stepSec : 5, 1, 30),
+      minSec: num(sp.minSec, prev.minSec != null ? prev.minSec : 10, 5, 60),
+      maxSec: num(sp.maxSec, prev.maxSec != null ? prev.maxSec : 60, 10, 180),
+      dwellBeats: num(sp.dwellBeats, prev.dwellBeats != null ? prev.dwellBeats : 2, 1, 4),
+      randomMode: sp.randomMode === 'uniform' || sp.randomMode === 'weighted' ? sp.randomMode : (prev.randomMode || 'weighted'),
       effects,
-      copies: Array.isArray(s.copies) ? s.copies.slice(0, 30).map((c, i) => ({
-        id: String(c.id || 's' + (i + 1)).slice(0, 40),
-        text: String(c.text || '').slice(0, 16),
-        weight: num(c.weight, 5, 1, 10),
-        status: ['enabled', 'draft', 'disabled'].includes(c.status) ? c.status : 'draft',
-        isFallback: !!c.isFallback,
-      })).filter((c) => c.text) : [],
+      copies: Array.isArray(sp.copies) ? sp.copies.slice(0, 30)
+        .filter((c) => c && typeof c === 'object')
+        .map((c, i) => ({
+          id: String(c.id || 's' + (i + 1)).slice(0, 40),
+          text: String(c.text || '').slice(0, 24),
+          weight: num(c.weight, 5, 1, 10),
+          status: ['enabled', 'draft', 'disabled'].includes(c.status) ? c.status : 'draft',
+          isFallback: !!c.isFallback,
+        })).filter((c) => c.text) : (prev.copies || []),
     };
   }
   if (input.edge && typeof input.edge === 'object') {
+    const prev = (!sparse && out.edge) || {};
     out.edge = {
-      width: num(input.edge.width, 8, 2, 24),
-      breath80: num(input.edge.breath80, 2400, 300, 10000),
-      breath100: num(input.edge.breath100, 900, 200, 10000),
-      enter80: num(input.edge.enter80, 80, 1, 100),
-      exit80: num(input.edge.exit80, 76, 0, 100),
-      enter100: num(input.edge.enter100, 100, 1, 100),
-      exit100: num(input.edge.exit100, 96, 0, 100),
+      width: num(input.edge.width, prev.width != null ? prev.width : 8, 2, 24),
+      breath80: num(input.edge.breath80, prev.breath80 != null ? prev.breath80 : 2400, 300, 10000),
+      breath100: num(input.edge.breath100, prev.breath100 != null ? prev.breath100 : 900, 200, 10000),
+      enter80: num(input.edge.enter80, prev.enter80 != null ? prev.enter80 : 80, 1, 100),
+      exit80: num(input.edge.exit80, prev.exit80 != null ? prev.exit80 : 76, 0, 100),
+      enter100: num(input.edge.enter100, prev.enter100 != null ? prev.enter100 : 100, 1, 100),
+      exit100: num(input.edge.exit100, prev.exit100 != null ? prev.exit100 : 96, 0, 100),
     };
   }
-  // gray release override config uses the same shape as the main config
-  if (input.grayConfig && typeof input.grayConfig === 'object' && depth < 1) {
-    out.grayConfig = normalizeAdminConfig(input.grayConfig, depth + 1);
-  } else if (input.grayConfig === null) out.grayConfig = null;
-  // scheduled overrides: { id, startsAt, endsAt, enabled, override:{announcements,texts,...} }
+  // 官方内容三字段必须保留：草稿/历史快照/回滚都靠它（H11/B2）
+  if (has('officialCards')) out.officialCards = cleanOfficialList(input.officialCards, 'card');
+  if (has('officialLines')) out.officialLines = cleanOfficialList(input.officialLines, 'line');
+  if (has('officialReplies')) out.officialReplies = cleanOfficialList(input.officialReplies, 'reply');
+  // 灰度：{enabled,percent,whitelist,config:{override}}，override 稀疏清洗，不再自毁（B3）
+  const grayIn = (input.grayConfig && typeof input.grayConfig === 'object') ? input.grayConfig
+    : (input.gray && typeof input.gray === 'object' && (input.gray.config || input.gray.enabled !== undefined)) ? input.gray : null;
+  if (grayIn) {
+    out.grayConfig = {
+      enabled: !!grayIn.enabled,
+      percent: num(grayIn.percent != null ? grayIn.percent : grayIn.ratio, 0, 0, 100),
+      whitelist: Array.isArray(grayIn.whitelist) ? grayIn.whitelist.slice(0, 200).map(String)
+        : Array.isArray(grayIn.users) ? grayIn.users.slice(0, 200).map(String) : [],
+      config: normalizeAdminConfig(grayIn.config && typeof grayIn.config === 'object' ? grayIn.config : {}, { sparse: true }),
+    };
+  } else if (input.grayConfig === null && !sparse) out.grayConfig = null;
+  // 定时 override 稀疏清洗，支持布局/舞台/声音/冲刺/功能开关等全部公开字段（P6）
   if (Array.isArray(input.schedules)) {
     out.schedules = input.schedules.slice(0, 50).filter((s) => s && typeof s === 'object').map((s, i) => ({
       id: String(s.id || 'sch' + (i + 1)).slice(0, 40),
       startsAt: Number(s.startsAt) || 0,
       endsAt: Number(s.endsAt) || 0,
       enabled: s.enabled !== false,
-      override: s.override && typeof s.override === 'object' ? JSON.parse(JSON.stringify(s.override)) : {},
+      override: normalizeAdminConfig(s.override && typeof s.override === 'object' ? s.override : {}, { sparse: true }),
     }));
+  } else if (Array.isArray(input.schedule) && !has('schedules')) {
+    out.schedules = normalizeAdminConfig({ schedules: input.schedule }, { sparse: true }).schedules;
   }
   if (input.features && typeof input.features === 'object') {
     const f = input.features;
+    const prev = (!sparse && out.features) || defaultFeatures();
+    const bool = (v, d) => typeof v === 'boolean' ? v : d;
+    const graySrc = (f.gray && typeof f.gray === 'object') ? f.gray : null;
     out.features = {
-      maintenance: !!f.maintenance,
-      registrationPaused: !!f.registrationPaused,
-      matchingPaused: !!f.matchingPaused,
-      gray: {
-        enabled: !!(f.gray && f.gray.enabled),
-        percent: num(f.gray && f.gray.percent, 0, 0, 100),
-        whitelist: Array.isArray(f.gray && f.gray.whitelist) ? f.gray.whitelist.slice(0, 200).map(String) : [],
-      },
+      maintenance: bool(f.maintenance, !!prev.maintenance),
+      registrationPaused: bool(f.registrationPaused, !!prev.registrationPaused),
+      matchingPaused: bool(f.matchingPaused, !!prev.matchingPaused),
+      sprint: bool(f.sprint, prev.sprint !== false),
+      officialContent: bool(f.officialContent, prev.officialContent !== false),
+      report: bool(f.report, prev.report !== false),
+      feedback: bool(f.feedback, prev.feedback !== false),
+      danmaku: bool(f.danmaku, prev.danmaku !== false),
+      gray: graySrc ? {
+        enabled: !!graySrc.enabled,
+        percent: num(graySrc.percent, 0, 0, 100),
+        whitelist: Array.isArray(graySrc.whitelist) ? graySrc.whitelist.slice(0, 200).map(String) : [],
+      } : clone(prev.gray || { enabled: false, percent: 0, whitelist: [] }),
     };
   }
-  if (input.rules && typeof input.rules === 'object') {
+  // grayConfig 与 features.gray 保持一致（任一入口保存都不自毁）
+  if (!sparse && out.grayConfig && typeof out.grayConfig === 'object') {
+    out.features = Object.assign(defaultFeatures(), out.features || {});
+    out.features.gray = {
+      enabled: !!out.grayConfig.enabled,
+      percent: Number(out.grayConfig.percent) || 0,
+      whitelist: Array.isArray(out.grayConfig.whitelist) ? out.grayConfig.whitelist.slice() : [],
+    };
+  }
+  if (input.rules && typeof input.rules === 'object' && !Array.isArray(input.rules)) {
     const defaults = defaultRules();
-    const rules = {};
+    const rules = sparse ? {} : Object.assign({}, defaults, out.rules || {});
     for (const k of Object.keys(defaults)) {
+      if (input.rules[k] === undefined) continue;
       const n = Number(input.rules[k]);
       if (Number.isFinite(n)) rules[k] = n;
     }
+    // 只保留白名单键，未接线的进度模型参数不再下发/保存
+    for (const k of Object.keys(rules)) if (!(k in defaults)) delete rules[k];
     out.rules = rules;
   }
   if (Array.isArray(input.titles)) {
-    const clean = input.titles.filter((t) => t && typeof t === 'object' && Number.isFinite(Number(t.exp)))
-      .map((t) => ({ level: Number(t.level) || 1, name: String(t.name || '').slice(0, 20), exp: Number(t.exp) }))
-      .sort((a, b) => a.exp - b.exp).filter((t) => t.name).slice(0, 50);
+    const clean = cleanTitles(input.titles);
     if (clean.length) out.titles = clean;
+    else if (sparse) delete out.titles;
   }
   if (input.sensitive && typeof input.sensitive === 'object') {
     out.sensitive = {
-      contactRe: typeof input.sensitive.contactRe === 'string' ? input.sensitive.contactRe.slice(0, 500) : DEFAULT_CONTACT_RE,
+      // 空串 = 清空联系方式正则，必须原样保留（B4）
+      contactRe: typeof input.sensitive.contactRe === 'string'
+        ? input.sensitive.contactRe.slice(0, 500)
+        : (!sparse && out.sensitive ? out.sensitive.contactRe : DEFAULT_CONTACT_RE),
       bannedWords: Array.isArray(input.sensitive.bannedWords)
-        ? input.sensitive.bannedWords.slice(0, 100).map((w) => String(w).slice(0, 40)).filter(Boolean)
-        : DEFAULT_BANNED_WORDS.slice(),
+        ? input.sensitive.bannedWords.slice(0, 200).map((w) => String(w).slice(0, 40)).filter(Boolean)
+        : (!sparse && out.sensitive ? out.sensitive.bannedWords : DEFAULT_BANNED_WORDS.slice()),
     };
   }
-  /* stage / sprint effect presets and layers; every layer is beat-driven in the front end */
   const STAGE_FX_PRESETS = ['velvet', 'aurora', 'grid', 'rain', 'stars', 'halo', 'waves'];
   const STAGE_FX_LAYERS = ['lights', 'kick', 'background', 'particles'];
   const SPRINT_FX_PRESETS = ['classic', 'storm', 'vortex', 'bloom', 'flash'];
@@ -284,39 +399,64 @@ function normalizeAdminConfig(input, depth) {
     return o;
   };
   if (input.stageFx && typeof input.stageFx === 'object') {
+    const prev = (!sparse && out.stageFx) || fxDef.stageFx;
     out.stageFx = {
-      preset: STAGE_FX_PRESETS.includes(input.stageFx.preset) ? input.stageFx.preset : fxDef.stageFx.preset,
-      layers: boolLayerMap(input.stageFx.layers, STAGE_FX_LAYERS, fxDef.stageFx.layers),
+      preset: STAGE_FX_PRESETS.includes(input.stageFx.preset) ? input.stageFx.preset : prev.preset,
+      layers: boolLayerMap(input.stageFx.layers, STAGE_FX_LAYERS, prev.layers || fxDef.stageFx.layers),
     };
   }
   if (input.sprintFx && typeof input.sprintFx === 'object') {
+    const prev = (!sparse && out.sprintFx) || fxDef.sprintFx;
     out.sprintFx = {
-      preset: SPRINT_FX_PRESETS.includes(input.sprintFx.preset) ? input.sprintFx.preset : fxDef.sprintFx.preset,
-      layers: boolLayerMap(input.sprintFx.layers, SPRINT_FX_LAYERS, fxDef.sprintFx.layers),
+      preset: SPRINT_FX_PRESETS.includes(input.sprintFx.preset) ? input.sprintFx.preset : prev.preset,
+      layers: boolLayerMap(input.sprintFx.layers, SPRINT_FX_LAYERS, prev.layers || fxDef.sprintFx.layers),
     };
-    // the five legacy sprint effects follow the layer switches so both shapes always agree
-    if (out.sprint && out.sprint.effects) {
-      for (const k of ['rings', 'flow', 'particles', 'orbit', 'copy']) out.sprint.effects[k] = out.sprintFx.layers[k];
-    }
   }
-  /* 舞台样式与 Live2D 效果开关：mode 只接受 original/live2d，效果开关默认全开 */
+  // sprint.effects 与 sprintFx.layers 双向同步，任一入口保存都一致
+  if (out.sprint && out.sprint.effects && out.sprintFx && out.sprintFx.layers) {
+    if (input.sprintFx) for (const k of ['rings', 'flow', 'particles', 'orbit', 'copy']) out.sprint.effects[k] = out.sprintFx.layers[k];
+    else if (input.sprint && input.sprint.effects) for (const k of ['rings', 'flow', 'particles', 'orbit', 'copy']) out.sprintFx.layers[k] = out.sprint.effects[k];
+  }
   if (input.stage && typeof input.stage === 'object') {
     const l2 = (input.stage.live2d && typeof input.stage.live2d === 'object') ? input.stage.live2d : {};
-    const on = (v) => v !== false;
+    const prevL2 = (!sparse && out.stage && out.stage.live2d) || {};
+    const on = (v, d) => typeof v === 'boolean' ? v : d !== false;
     out.stage = {
-      mode: input.stage.mode === 'live2d' ? 'live2d' : 'original',
+      mode: input.stage.mode === 'live2d' || input.stage.mode === 'original'
+        ? input.stage.mode : (!sparse && out.stage ? out.stage.mode : 'live2d'),
       live2d: {
-        fxMaster: on(l2.fxMaster),
-        frequencyFx: on(l2.frequencyFx),
-        splash: on(l2.splash),
-        bubbles: on(l2.bubbles),
+        fxMaster: on(l2.fxMaster, prevL2.fxMaster),
+        frequencyFx: on(l2.frequencyFx, prevL2.frequencyFx),
+        splash: on(l2.splash, prevL2.splash),
+        bubbles: on(l2.bubbles, prevL2.bubbles),
       },
     };
   }
-  /* 对局布局只接受 original/live，默认原版 */
-  out.layout = input.layout === 'live' ? 'live' : 'original';
+  if (has('layout')) {
+    if (input.layout === 'live' || input.layout === 'original') out.layout = input.layout;
+    else if (sparse) delete out.layout;
+    else if (out.layout !== 'live' && out.layout !== 'original') out.layout = 'live';
+  } else if (!sparse && out.layout !== 'live' && out.layout !== 'original') out.layout = 'live';
   const BEAT_STYLES = ['classic', 'muyu', 'drum', 'heartbeat', 'tick', 'drop'];
-  out.sound = { beatStyle: BEAT_STYLES.includes(input.sound && input.sound.beatStyle) ? input.sound.beatStyle : 'classic' };
+  if (input.sound && typeof input.sound === 'object') {
+    out.sound = {
+      beatStyle: BEAT_STYLES.includes(input.sound.beatStyle) ? input.sound.beatStyle
+        : (!sparse && out.sound ? out.sound.beatStyle : 'classic'),
+    };
+  } else if (!sparse && (!out.sound || !BEAT_STYLES.includes(out.sound.beatStyle))) {
+    out.sound = { beatStyle: 'classic' };
+  }
+  if (!sparse) {
+    // 补齐旧库/旧快照缺失字段（M22），不覆盖已有值
+    const def = defaultAdminConfig();
+    for (const k of Object.keys(def)) if (out[k] === undefined) out[k] = clone(def[k]);
+    out.features = Object.assign(defaultFeatures(), out.features || {});
+    out.features.gray = Object.assign({ enabled: false, percent: 0, whitelist: [] }, out.features.gray || {});
+    if (!out.rules || typeof out.rules !== 'object') out.rules = defaultRules();
+    if (!Array.isArray(out.titles) || !out.titles.length) out.titles = def.titles;
+    if (!out.sensitive || typeof out.sensitive !== 'object') out.sensitive = defaultSensitive();
+    if (!Array.isArray(out.schedules)) out.schedules = [];
+  }
   return out;
 }
 
@@ -331,12 +471,43 @@ const CONFIG_FIELDS = [
 function configView() {
   const out = {};
   for (const k of CONFIG_FIELDS) out[k] = clone(db.config[k]);
+  // 官方内容未随配置保存过时，用当前官方池填充，后台/快照不再恒 null（H11）
+  if (!Array.isArray(out.officialCards) || !Array.isArray(out.officialLines) || !Array.isArray(out.officialReplies)) {
+    const off = officialContent();
+    if (!Array.isArray(out.officialCards)) out.officialCards = off.cards;
+    if (!Array.isArray(out.officialLines)) out.officialLines = off.lines;
+    if (!Array.isArray(out.officialReplies)) out.officialReplies = off.replies;
+  }
   out.version = Number(db.config.version) || 0;
   out.publishedVersion = Number(db.config.publishedVersion) || 0;
   return out;
 }
 function effectiveConfig() { return configView(); }
-function publicConfig() { return configView(); }
+/** 前台真正需要的字段白名单：敏感词表/规则/灰度白名单/定时/官方池一律不下发（H4/S6/B6） */
+const PUBLIC_CONFIG_FIELDS = [
+  'announcements', 'texts', 'quick', 'emojis', 'cheers', 'style',
+  'stageFx', 'sprintFx', 'stage', 'layout', 'sound', 'sprint', 'edge',
+];
+function publicConfigView(full) {
+  const src = full || configView();
+  const out = {};
+  for (const k of PUBLIC_CONFIG_FIELDS) out[k] = clone(src[k]);
+  const f = src.features || {};
+  out.features = {
+    maintenance: !!f.maintenance,
+    registrationPaused: !!f.registrationPaused,
+    matchingPaused: !!f.matchingPaused,
+    sprint: f.sprint !== false,
+    officialContent: f.officialContent !== false,
+    report: f.report !== false,
+    feedback: f.feedback !== false,
+    danmaku: f.danmaku !== false,
+  };
+  out.version = Number(src.version) || 0;
+  out.publishedVersion = Number(src.publishedVersion) || 0;
+  return out;
+}
+function publicConfig() { return publicConfigView(); }
 function adminConfig() {
   return db.config.draft ? clone(db.config.draft) : configView();
 }
@@ -351,6 +522,11 @@ function officialContent() {
 /** Persist a published config snapshot, bump version, append history. */
 function publishConfig(clean, meta) {
   const now = Date.now();
+  // 快照必须带当时的官方内容，回滚才能真恢复卡组（B2）；缺失时以当前官方池为准
+  const off = officialContent();
+  if (!Array.isArray(clean.officialCards) || !clean.officialCards.length) clean.officialCards = off.cards;
+  if (!Array.isArray(clean.officialLines) || !clean.officialLines.length) clean.officialLines = off.lines;
+  if (!Array.isArray(clean.officialReplies) || !clean.officialReplies.length) clean.officialReplies = off.replies;
   db.config.version = (Number(db.config.version) || 0) + 1;
   for (const k of CONFIG_FIELDS) db.config[k] = clone(clean[k]);
   db.config.publishedVersion = db.config.version;
@@ -364,13 +540,15 @@ function publishConfig(clean, meta) {
     config: clone(clean),
   });
   if (db.configHistory.length > 200) db.configHistory.splice(0, db.configHistory.length - 200);
+  // 官方池与配置同一次发布落盘，不再先改池后存配置的部分提交（M12/M27）
+  setOfficialContent(clean.officialCards, clean.officialLines, clean.officialReplies, true);
   save(true);
   return db.config.version;
 }
 function rollbackConfig(version, meta) {
   const target = db.configHistory.find((h) => h.version === Number(version));
   if (!target) return null;
-  const clean = normalizeAdminConfig(target.config);
+  const clean = normalizeAdminConfig(target.config, { base: target.config });
   const newVersion = publishConfig(clean, {
     publishedBy: (meta && meta.publishedBy) || '',
     note: '回滚到 v' + target.version + ((meta && meta.note) ? ' · ' + meta.note : ''),
@@ -379,7 +557,8 @@ function rollbackConfig(version, meta) {
 }
 /** Save draft config; optionally publish it immediately. Returns {config,version}. */
 function saveAdminConfig(config, publish, meta) {
-  const clean = normalizeAdminConfig(config);
+  // 部分保存以现行草稿/已发布为底，缺失字段保留现行值（M21/B10）
+  const clean = normalizeAdminConfig(config, { base: db.config.draft || configView() });
   let version = Number(db.config.version) || 0;
   if (publish) {
     version = publishConfig(clean, meta);
@@ -425,10 +604,21 @@ let db = emptyDb();
 try {
   if (fs.existsSync(DB_PATH)) {
     const raw = fs.readFileSync(DB_PATH, 'utf8');
-    if (raw.trim()) db = Object.assign(emptyDb(), JSON.parse(raw));
+    if (raw.trim()) {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('db.json 不是对象');
+      db = Object.assign(emptyDb(), parsed);
+    }
   }
 } catch (e) {
-  // Corrupt db file: start fresh rather than crash the server.
+  // db 损坏：原文件隔离备份，绝不静默覆盖；日志留痕后才空库启动（H2/S2）
+  try {
+    const backup = DB_PATH + '.corrupt-' + new Date().toISOString().replace(/[:.]/g, '-');
+    fs.renameSync(DB_PATH, backup);
+    console.error('[store] db.json 损坏（' + e.message + '），原文件已隔离到 ' + backup + '，以空库启动');
+  } catch (e2) {
+    console.error('[store] db.json 损坏且隔离备份失败：' + e.message + ' / ' + e2.message);
+  }
   db = emptyDb();
 }
 /* migrate legacy configs / rows so old db.json keeps working */
@@ -448,6 +638,10 @@ try {
   }
   cfg.features = Object.assign(defaultFeatures(), cfg.features || {});
   cfg.features.gray = Object.assign({ enabled: false, percent: 0, whitelist: [] }, cfg.features.gray || {});
+  // 旧库补齐新字段（stageFx/sprintFx/quick/emojis/cheers/style/sprint/edge/official* 等，M22）：
+  // 以现行值为底 normalize 一遍，缺失填默认、已有值不覆盖；灰度旧结构一并修正
+  const normalized = normalizeAdminConfig(cfg, { base: cfg });
+  for (const k of CONFIG_FIELDS) cfg[k] = normalized[k];
   if (!cfg.rules || typeof cfg.rules !== 'object' || Array.isArray(cfg.rules) || !Object.keys(cfg.rules).length) cfg.rules = defaultRules();
   if (!Array.isArray(cfg.titles) || !cfg.titles.length) cfg.titles = def.titles;
   cfg.sensitive = Object.assign(defaultSensitive(), cfg.sensitive || {});
@@ -466,13 +660,18 @@ try {
   db.config = cfg;
   if (!db.config.published) db.config.published = clone(cfg);
 
-  if (!Array.isArray(db.admins)) db.admins = [];
-  if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
-  if (!Array.isArray(db.configHistory)) db.configHistory = [];
-  if (!Array.isArray(db.guests)) db.guests = [];
-  if (!Array.isArray(db.decks)) db.decks = [];
-  if (!Array.isArray(db.reports)) db.reports = [];
-  if (!Array.isArray(db.feedback)) db.feedback = [];
+  // 表结构修复：类型损坏重置、null 行剔除，启动不崩（M28 附带）
+  for (const k of ['admins', 'auditLogs', 'configHistory', 'guests', 'decks', 'userDecks',
+    'hearts', 'blocks', 'dms', 'games', 'gameEvents', 'messages', 'voiceIntros',
+    'reports', 'feedback', 'invites', 'matchRecords']) {
+    if (!Array.isArray(db[k])) db[k] = [];
+    db[k] = db[k].filter((r) => r && typeof r === 'object');
+  }
+  if (!db.profiles || typeof db.profiles !== 'object' || Array.isArray(db.profiles)) db.profiles = {};
+  for (const k of Object.keys(db.profiles)) {
+    if (!db.profiles[k] || typeof db.profiles[k] !== 'object') delete db.profiles[k];
+  }
+  delete db.roomsArchive; // 只初始化从不写的死表
 
   for (const g of db.guests) {
     if (!g.status) g.status = 'active';
@@ -481,6 +680,10 @@ try {
     if (g.sanctionReason == null) g.sanctionReason = '';
   }
   for (const d of db.decks) {
+    if (!Array.isArray(d.items)) d.items = [];
+    d.items = d.items.filter((x) => x && typeof x === 'object');
+    if (!Array.isArray(d.tags)) d.tags = [];
+    if (!Array.isArray(d.likedBy)) d.likedBy = [];
     if (!d.reviewStatus) d.reviewStatus = 'approved'; // legacy content is pre-approved
     if (d.reviewedAt == null) d.reviewedAt = 0;
     if (d.reviewedBy == null) d.reviewedBy = null;
@@ -500,15 +703,31 @@ try {
   }
 })();
 
+const TABLE_CAPS = {
+  gameEvents: 20000, messages: 5000, dms: 20000, games: 5000,
+  reports: 5000, feedback: 5000, invites: 2000, matchRecords: 2000, voiceIntros: 500,
+};
+function pruneTables() {
+  for (const [k, cap] of Object.entries(TABLE_CAPS)) {
+    if (Array.isArray(db[k]) && db[k].length > cap) db[k].splice(0, db[k].length - cap);
+  }
+}
 let saveTimer = null;
 function save(immediate) {
   const write = () => {
     saveTimer = null;
     try {
-      const tmp = DB_PATH + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(db));
+      pruneTables();
+      const tmp = DB_PATH + '.tmp-' + process.pid;
+      const fd = fs.openSync(tmp, 'w');
+      try {
+        fs.writeSync(fd, JSON.stringify(db));
+        fs.fsyncSync(fd);
+      } finally { fs.closeSync(fd); }
       fs.renameSync(tmp, DB_PATH);
-    } catch (e) { /* persistence is best-effort; hot state is authoritative */ }
+    } catch (e) {
+      console.error('[store] db 落盘失败：' + e.message);
+    }
   };
   if (immediate) {
     if (saveTimer) clearTimeout(saveTimer);
@@ -550,7 +769,7 @@ function createAdmin(input) {
   const username = String((input && input.username) || '').trim().slice(0, 40);
   const password = String((input && input.password) || '');
   const role = ADMIN_ROLES.includes(input && input.role) ? input.role : 'reviewer';
-  if (!username || password.length < 6) throw new Error('INVALID_ADMIN_CREDENTIALS');
+  if (!username || password.length < 6 || password.length > 128) throw new Error('INVALID_ADMIN_CREDENTIALS');
   if (findAdminByUsername(username)) throw new Error('ADMIN_USERNAME_EXISTS');
   const { salt, passwordHash } = hashAdminPassword(password);
   const admin = {
@@ -565,7 +784,7 @@ function updateAdminPassword(id, password) {
   const admin = findAdminById(id);
   if (!admin) return null;
   const pw = String(password || '');
-  if (pw.length < 6) throw new Error('INVALID_ADMIN_CREDENTIALS');
+  if (pw.length < 6 || pw.length > 128) throw new Error('INVALID_ADMIN_CREDENTIALS');
   const { salt, passwordHash } = hashAdminPassword(pw);
   admin.salt = salt; admin.passwordHash = passwordHash;
   save(true);
@@ -575,6 +794,10 @@ function setAdminStatus(id, status) {
   const admin = findAdminById(id);
   if (!admin) return null;
   if (!['active', 'disabled'].includes(status)) throw new Error('INVALID_ADMIN_STATUS');
+  if (status === 'disabled' && admin.role === 'super_admin') {
+    const activeSupers = db.admins.filter((a) => a.role === 'super_admin' && a.status === 'active');
+    if (activeSupers.length <= 1) throw new Error('LAST_SUPER_ADMIN');
+  }
   admin.status = status;
   save(true);
   return adminView(admin);
@@ -590,8 +813,14 @@ function listAdmins() { return db.admins.map(adminView); }
 function touchAdminLogin(admin) { admin.lastLoginAt = Date.now(); save(); }
 (function ensureBootstrapAdmin() {
   if (db.admins.length) return;
-  const username = process.env.ADMIN_USER || 'admin';
-  const password = process.env.ADMIN_PASSWORD || 'lmt-admin-2026';
+  const username = String(process.env.ADMIN_USER || 'admin').slice(0, 40);
+  // 无 env 口令时随机生成并只在服务端日志打印一次，绝不写死默认口令（H3/S1）
+  const fromEnv = typeof process.env.ADMIN_PASSWORD === 'string' && process.env.ADMIN_PASSWORD.length >= 6;
+  const password = fromEnv ? process.env.ADMIN_PASSWORD : crypto.randomBytes(12).toString('base64url');
+  if (!fromEnv) {
+    console.warn('[store] 未设置 ADMIN_PASSWORD，已随机生成管理员口令（仅本次日志可见）：'
+      + username + ' / ' + password + ' —— 请立即登录后台改密，或设置环境变量后重启。');
+  }
   const { salt, passwordHash } = hashAdminPassword(password);
   db.admins.push({
     id: uid('adm'), username, passwordHash, salt, role: 'super_admin',
@@ -638,12 +867,22 @@ function sanctionTime(v) {
 function setGuestSanction(guest, patch) {
   if (!guest) return null;
   patch = patch || {};
+  const hasBan = patch.banUntil != null && patch.banUntil !== '';
+  const hasMute = patch.muteUntil != null && patch.muteUntil !== '';
   if (patch.banUntil != null) guest.banUntil = sanctionTime(patch.banUntil);
   if (patch.muteUntil != null) guest.muteUntil = sanctionTime(patch.muteUntil);
   if (patch.sanctionReason != null) guest.sanctionReason = String(patch.sanctionReason).slice(0, 200);
   const now = Date.now();
   if (patch.status && ['active', 'banned', 'muted'].includes(patch.status)) {
     guest.status = patch.status;
+    // 选「正常」且没带到期时间 = 解除制裁，清掉残留 banUntil/muteUntil（M25）
+    if (patch.status === 'active') {
+      if (!hasBan) guest.banUntil = 0;
+      if (!hasMute) guest.muteUntil = 0;
+    }
+    // 临时封禁/禁言：带未来到期时间时以到期为准，到期自动恢复
+    if (patch.status === 'banned' && !hasBan) guest.banUntil = 0; // 0 = 永久（status 决定）
+    if (patch.status === 'muted' && !hasMute) guest.muteUntil = 0;
   } else {
     guest.status = (guest.banUntil || 0) > now ? 'banned' : ((guest.muteUntil || 0) > now ? 'muted' : 'active');
   }
@@ -651,13 +890,19 @@ function setGuestSanction(guest, patch) {
   return guest;
 }
 function isGuestBanned(guest) {
-  return !!(guest && (guest.status === 'banned' || (Number(guest.banUntil) || 0) > Date.now()));
+  if (!guest) return false;
+  const until = Number(guest.banUntil) || 0;
+  if (until > Date.now()) return true;
+  return guest.status === 'banned' && !until; // 无到期时间的封禁才是永久
 }
 function isGuestMuted(guest) {
-  return !!(guest && (guest.status === 'muted' || (Number(guest.muteUntil) || 0) > Date.now()));
+  if (!guest) return false;
+  const until = Number(guest.muteUntil) || 0;
+  if (until > Date.now()) return true;
+  return guest.status === 'muted' && !until;
 }
 function guestReportCount(userId) {
-  return db.reports.filter((r) => r.targetUserId === userId || r.reporterId === userId).length;
+  return db.reports.filter((r) => r.targetUserId === userId).length;
 }
 
 /* ------------------------------------------------------------------ moderation row updates */
@@ -665,14 +910,18 @@ function guestReportCount(userId) {
 function updateReport(id, patch) {
   const row = db.reports.find((r) => r.id === id);
   if (!row) return null;
-  Object.assign(row, patch || {});
+  for (const k of ['status', 'conclusion', 'handlerId', 'handledAt']) {
+    if (patch && patch[k] !== undefined) row[k] = patch[k];
+  }
   save();
   return row;
 }
 function updateFeedback(id, patch) {
   const row = db.feedback.find((f) => f.id === id);
   if (!row) return null;
-  Object.assign(row, patch || {});
+  for (const k of ['status', 'reply', 'handlerId', 'handledAt']) {
+    if (patch && patch[k] !== undefined) row[k] = patch[k];
+  }
   save();
   return row;
 }
@@ -731,10 +980,8 @@ function defaultProfile(userId) {
     visibility: {
       onlineVisible: true,
       hideLevel: false,
-      watchGenderVisible: true,
+      watchable: true,
       sameCityOnly: false,
-      roomSpectatable: true,
-      lobbyVisible: true,
     },
     preferences: {
       beatSound: true,
@@ -745,6 +992,7 @@ function defaultProfile(userId) {
       cheerFloat: true,
       danmakuFloat: true,
       simpleMode: false,
+      notifyHearts: true,
     },
   };
 }
@@ -756,8 +1004,19 @@ function guestByKey(key) {
 }
 function guestByRecovery(code) {
   if (!code) return null;
-  const h = sha256(String(code).trim().toUpperCase());
+  // 容忍无连字符/空格输入：归一成 XXXX-XXXX-XXXX 再比对
+  const compact = String(code).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const canonical = compact.length === 12
+    ? compact.slice(0, 4) + '-' + compact.slice(4, 8) + '-' + compact.slice(8)
+    : String(code).trim().toUpperCase();
+  const h = sha256(canonical);
   return db.guests.find((g) => g.recoveryCodeHash === h) || null;
+}
+function rotateRecoveryCode(guest) {
+  const recoveryCode = randomRecoveryCode();
+  guest.recoveryCodeHash = sha256(recoveryCode);
+  save(true);
+  return recoveryCode;
 }
 function guestById(id) {
   return db.guests.find((g) => g.id === id) || null;
@@ -774,9 +1033,11 @@ function grantGrowth(guest, exp, seconds) {
   guest.expTotal += exp;
   guest.totalGames += 1;
   guest.totalSeconds += Math.round(seconds);
-  const today = new Date().toISOString().slice(0, 10);
+  // 「今日/连续天数」按 Asia/Shanghai 计，不再用 UTC（凌晨 0-8 点错位）
+  const shDate = (ts) => new Date(ts + 8 * 3600000).toISOString().slice(0, 10);
+  const today = shDate(Date.now());
   if (guest.lastPlayDate !== today) {
-    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const yesterday = shDate(Date.now() - 86400000);
     guest.streakDays = guest.lastPlayDate === yesterday ? guest.streakDays + 1 : 1;
     guest.lastPlayDate = today;
   }
@@ -806,8 +1067,29 @@ function unreadDmCount(userId) {
 
 /* ------------------------------------------------------------------ official seed content */
 
+/* 种子版本：旧库首次升级时按正文 upsert 补齐扩容内容（官方162/说一句/回应/预置），
+   不覆盖用户自建与管理员已改内容；标记落盘后管理员删卡不会被重启复活（H10） */
+const SEED_VERSION = 2;
+function seedUpsertItems(deck, seedItems) {
+  if ((Number(db._seedVersion) || 0) >= SEED_VERSION) return false;
+  // 种子升级：官方/预置池整体换成新种子（旧池是旧种子，叠加会重复膨胀到 194 张）；
+  // 用户自建 deck 不在此列。标记落盘后管理员删改不再被复活。
+  deck.items = seedItems;
+  deck.items.forEach((x, i) => { x.sortOrder = i; });
+  deck.updatedAt = Date.now();
+  return true;
+}
+function seedDeck(deckFields, seedItems) {
+  const existing = db.decks.find((d) => d.ownerId === 'official'
+    && !!d.presetDeck === !!deckFields.presetDeck
+    && d.type === deckFields.type
+    && (!deckFields.presetDeck || d.name === deckFields.name));
+  if (existing) { seedUpsertItems(existing, seedItems); return existing; }
+  const deck = Object.assign({}, deckFields, { items: seedItems });
+  db.decks.push(deck);
+  return deck;
+}
 function seedOfficial() {
-  if (db.decks.some((d) => d.ownerId === 'official')) return;
   const now = Date.now();
   const card = (category, body, opennessReq) => ({
     id: uid('card'), category, body, opennessReq: opennessReq || '不用', sortOrder: 0,
@@ -977,12 +1259,12 @@ function seedOfficial() {
     card("继续", "小狗两只手一起，一手揉奶子一手揉阴蒂，最快"),
   ];
   cards.forEach((c, i) => { c.sortOrder = i; });
-  db.decks.push({
+  seedDeck({
     id: uid('deck'), type: 'card', ownerId: 'official', name: '现成的卡 · 官方',
-    tags: ['官方'], signature: null, shareCode: randomCode(6), status: 'published',
+    tags: ['官方'], signature: null, shareCode: uniqueShareCode(), status: 'published',
     reviewStatus: 'approved', reviewedAt: 0, reviewedBy: null, reportCount: 0,
-    likeCount: 0, importCount: 0, likedBy: [], items: cards, createdAt: now, updatedAt: now,
-  });
+    likeCount: 0, importCount: 0, likedBy: [], createdAt: now, updatedAt: now,
+  }, cards);
   const line = (zone, category, body) => ({ id: uid('line'), zone, category, body, sortOrder: 0 });
   const lines = [
     line("说停用", "撩一下", "你刚才那个样子，我一直想着"),
@@ -1157,18 +1439,17 @@ function seedOfficial() {
     line("忍住用", "请求", "多管管我嘛主人"),
   ];
   lines.forEach((l, i) => { l.sortOrder = i; });
-  db.decks.push({
+  seedDeck({
     id: uid('deck'), type: 'line', ownerId: 'official', name: '现成的话 · 官方',
-    tags: ['官方'], signature: null, shareCode: randomCode(6), status: 'published',
+    tags: ['官方'], signature: null, shareCode: uniqueShareCode(), status: 'published',
     reviewStatus: 'approved', reviewedAt: 0, reviewedBy: null, reportCount: 0,
-    likeCount: 0, importCount: 0, likedBy: [], items: lines, createdAt: now, updatedAt: now,
-  });
+    likeCount: 0, importCount: 0, likedBy: [], createdAt: now, updatedAt: now,
+  }, lines);
   save(true);
 }
 seedOfficial();
 /* 回应卡（被控用）：旧库只有指令卡/说一句时补种官方回应卡，不动已有内容 */
 function ensureOfficialReply() {
-  if (db.decks.some((d) => d.ownerId === 'official' && !d.presetDeck && d.type === 'reply')) return;
   const now = Date.now();
   const reply = (category, body) => ({ id: uid('reply'), category, body, audience: 'holder', sortOrder: 0 });
   const replies = [
@@ -1194,12 +1475,12 @@ function ensureOfficialReply() {
     reply("状态", "缓过来了，谢谢主人惩罚骚货"),
   ];
   replies.forEach((r, i) => { r.sortOrder = i; });
-  db.decks.push({
+  seedDeck({
     id: uid('deck'), type: 'reply', ownerId: 'official', name: '回应卡 · 官方（被控用）',
-    tags: ['官方'], signature: null, shareCode: randomCode(6), status: 'published',
+    tags: ['官方'], signature: null, shareCode: uniqueShareCode(), status: 'published',
     reviewStatus: 'approved', reviewedAt: 0, reviewedBy: null, reportCount: 0,
-    likeCount: 0, importCount: 0, likedBy: [], items: replies, createdAt: now, updatedAt: now,
-  });
+    likeCount: 0, importCount: 0, likedBy: [], createdAt: now, updatedAt: now,
+  }, replies);
   save(true);
 }
 ensureOfficialReply();
@@ -1207,7 +1488,6 @@ ensureOfficialReply();
 /* 点名四套独立预置卡组（25/26/30/32）：独立 deck，用户在卡组列表选用后排前、官方124跟随；
    不自动 in_use、不进官方跟随池，admin 官方内容发布不碰它们 */
 function seedPresetDecks() {
-  if (db.decks.some((d) => d.presetDeck)) return;
   const now = Date.now();
   const card = (category, body, opennessReq) => ({
     id: uid('card'), category, body, opennessReq: opennessReq || '不用', sortOrder: 0,
@@ -1245,7 +1525,7 @@ function seedPresetDecks() {
       card("随时", "求我，求得好听一点才许继续，骚母狗"),
   ];
   const presets = [
-    { name: 'Dom调玩具小狗', signature: 'Kriswu#2026', tags: ['温柔', '冲刺', '要说出来'], importCount: 366, items: [
+    { name: 'Dom调玩具小狗', signature: 'Kriswu#2026', tags: ['温柔', '冲刺', '要说出来'], importCount: 0, items: [
       card("继续", "把腿打开，用手指分开阴唇，用中指或者吸吮玩具吸住自己的G点，小狗", "吸的玩具"),
       card("继续", "用手指捏住自己的奶头，用力往上提，是不是会很疼，疼的时候吐出来舌头，把玩具放在骚笔上狠狠的抽查"),
       card("继续", "沾点小穴的水弄湿手指，再继续揉阴蒂，小狗"),
@@ -1255,18 +1535,20 @@ function seedPresetDecks() {
       card("慢一点", "小狗，用手指慢慢的揉自己的奶头，捏自己的奶子，另一个手放在自己的小骚穴里磨擦"),
       card("停", "很开心今天可以调你，小狗，休息会吧 ---Daddy"),
     ] },
-    { name: '贱狗 · 导入732', signature: '匿名', tags: ['吊着你', '多停几次', '长局'], importCount: 732, items: jianggou() },
-    { name: '贱狗 · 导入107', signature: '匿名', tags: ['新手友好'], importCount: 107, items: jianggou() },
-    { name: '贱狗 · 导入1300', signature: '小骚狗#6378', tags: [], importCount: 1300, items: jianggou() },
+    { name: '贱狗 · 导入732', signature: '匿名', tags: ['吊着你', '多停几次', '长局'], importCount: 0, items: jianggou() },
+    { name: '贱狗 · 导入107', signature: '匿名', tags: ['新手友好'], importCount: 0, items: jianggou() },
+    { name: '贱狗 · 导入1300', signature: '小骚狗#6378', tags: [], importCount: 0, items: jianggou() },
   ];
   for (const p of presets) {
     p.items.forEach((c, i) => { c.sortOrder = i; });
-    db.decks.push({
+    const deck = seedDeck({
       id: uid('deck'), type: 'card', ownerId: 'official', presetDeck: true, alsoOfficial: true,
-      name: p.name, tags: p.tags, signature: p.signature, shareCode: randomCode(6), status: 'published',
+      name: p.name, tags: p.tags, signature: p.signature, shareCode: uniqueShareCode(), status: 'published',
       reviewStatus: 'approved', reviewedAt: 0, reviewedBy: null, reportCount: 0,
-      likeCount: 0, importCount: p.importCount, likedBy: [], items: p.items, createdAt: now, updatedAt: now,
-    });
+      likeCount: 0, importCount: 0, likedBy: [], createdAt: now, updatedAt: now,
+    }, p.items);
+    // 旧种子写死的假导入数清零，之后只计真实导入
+    if ((Number(db._seedVersion) || 0) < SEED_VERSION) deck.importCount = 0;
   }
   save(true);
 }
@@ -1358,15 +1640,15 @@ function seedPresetReplyDecks() {
   ];
   let changed = false;
   for (const p of presets) {
-    if (db.decks.some((d) => d.presetDeck && d.type === 'reply' && d.name === p.name)) continue;
     p.items.forEach((r, i) => { r.sortOrder = i; });
-    db.decks.push({
+    const before = db.decks.length;
+    const deck = seedDeck({
       id: uid('deck'), type: 'reply', ownerId: 'official', presetDeck: true, alsoOfficial: false,
-      name: p.name, tags: p.tags, signature: null, shareCode: randomCode(6), status: 'published',
+      name: p.name, tags: p.tags, signature: null, shareCode: uniqueShareCode(), status: 'published',
       reviewStatus: 'approved', reviewedAt: 0, reviewedBy: null, reportCount: 0,
-      likeCount: 0, importCount: 0, likedBy: [], items: p.items, createdAt: now, updatedAt: now,
-    });
-    changed = true;
+      likeCount: 0, importCount: 0, likedBy: [], createdAt: now, updatedAt: now,
+    }, p.items);
+    if (db.decks.length !== before || deck.updatedAt === now) changed = true;
   }
   if (changed) save(true);
 }
@@ -1690,15 +1972,15 @@ function seedPresetLineDecks() {
   ];
   let changed = false;
   for (const p of presets) {
-    if (db.decks.some((d) => d.presetDeck && d.type === 'line' && d.name === p.name)) continue;
     p.items.forEach((l, i) => { l.sortOrder = i; });
-    db.decks.push({
+    const before = db.decks.length;
+    const deck = seedDeck({
       id: uid('deck'), type: 'line', ownerId: 'official', presetDeck: true,
-      name: p.name, tags: p.tags, signature: null, shareCode: randomCode(6), status: 'published',
+      name: p.name, tags: p.tags, signature: null, shareCode: uniqueShareCode(), status: 'published',
       reviewStatus: 'approved', reviewedAt: 0, reviewedBy: null, reportCount: 0,
-      likeCount: 0, importCount: 0, likedBy: [], items: p.items, createdAt: now, updatedAt: now,
-    });
-    changed = true;
+      likeCount: 0, importCount: 0, likedBy: [], createdAt: now, updatedAt: now,
+    }, p.items);
+    if (db.decks.length !== before || deck.updatedAt === now) changed = true;
   }
   if (changed) save(true);
 }
@@ -1719,68 +2001,53 @@ seedPresetLineDecks();
   }
   if (changed) { deck.updatedAt = Date.now(); save(true); }
 })();
+/* 种子 upsert 完成才落标记；之后管理员删改官方内容不会被重启复活 */
+if ((Number(db._seedVersion) || 0) < SEED_VERSION) {
+  db._seedVersion = SEED_VERSION;
+  save(true);
+}
 
 /** Ensure a guest has the official decks marked in_use (default pool). */
 function ensureOfficialInUse(userId) {
+  let changed = false;
   for (const d of db.decks) {
     if (d.ownerId !== 'official' || d.presetDeck) continue;
     if (d.type === 'card' || d.type === 'reply') {
       if (!db.userDecks.some((r) => r.userId === userId && r.deckId === d.id)) {
         db.userDecks.push({ userId, deckId: d.id, relation: 'in_use', source: 'official', zone: null });
+        changed = true;
       }
     } else {
       for (const zone of ['说停用', '忍住用']) {
         if (!db.userDecks.some((r) => r.userId === userId && r.deckId === d.id && r.zone === zone)) {
           db.userDecks.push({ userId, deckId: d.id, relation: 'in_use', source: 'official', zone });
+          changed = true;
         }
       }
     }
   }
+  if (changed) save();
 }
 
-function setOfficialContent(cards, lines, replies) {
+function setOfficialContent(cards, lines, replies, skipSave) {
   const now = Date.now();
-  const cleanCards = Array.isArray(cards) ? cards.slice(0, 200).map((x, i) => ({
-    id: String(x.id || 'card_' + i).slice(0, 40),
-    category: String(x.category || '继续').slice(0, 12),
-    body: String(x.body || '').slice(0, 60),
-    opennessReq: String(x.opennessReq || '不用').slice(0, 24),
-    sortOrder: i,
-  })).filter((x) => x.body) : null;
-  const cleanLines = Array.isArray(lines) ? lines.slice(0, 200).map((x, i) => ({
-    id: String(x.id || 'line_' + i).slice(0, 40),
-    zone: ['说停用', '忍住用'].includes(x.zone) ? x.zone : '说停用',
-    category: String(x.category || '命令').slice(0, 12),
-    body: String(x.body || '').slice(0, 60),
-    sortOrder: i,
-  })).filter((x) => x.body) : null;
-
+  const cleanCards = cleanOfficialList(cards, 'card');
+  const cleanLines = cleanOfficialList(lines, 'line');
+  const cleanReplies = cleanOfficialList(replies, 'reply');
   const findDeck = (type) => db.decks.find((d) => d.ownerId === 'official' && !d.presetDeck && d.type === type);
+  // 官方 deck 被删时先补种再写入，发布不再静默丢弃（H10）
   if (!findDeck('card') || !findDeck('line')) seedOfficial();
-  // an empty list would blank the official pool and leave the game without any content: ignore it
-  const hasContent = (list) => Array.isArray(list) && list.some((x) => x && String(x.body || '').trim());
-  const withCards = hasContent(cards) ? cards : null, withLines = hasContent(lines) ? lines : null;
-  if (withCards) {
-    const d = findDeck('card');
-    if (d) { d.items = cleanCards; d.updatedAt = now; }
-  }
-  if (withLines) {
-    const d = findDeck('line');
-    if (d) { d.items = cleanLines; d.updatedAt = now; }
-  }
-  const cleanReplies = Array.isArray(replies) ? replies.slice(0, 200).map((x, i) => ({
-    id: String(x.id || 'reply_' + i).slice(0, 40),
-    category: ['回应', '求饶', '表态', '撒个娇', '状态', '继续', '慢一点', '停', '随时'].includes(x.category) ? x.category : '撒个娇',
-    body: String(x.body || '').slice(0, 60),
-    audience: 'holder',
-    sortOrder: i,
-  })).filter((x) => x.body) : null;
-  if (hasContent(replies)) {
-    ensureOfficialReply();
-    const d = findDeck('reply');
-    if (d) { d.items = cleanReplies; d.updatedAt = now; }
-  }
-  save(true);
+  if (!findDeck('reply')) ensureOfficialReply();
+  // 空列表会清空官方池让对局无内容：忽略该项
+  const apply = (type, clean) => {
+    if (!clean || !clean.length) return;
+    const d = findDeck(type);
+    if (d) { d.items = clean; d.updatedAt = now; }
+  };
+  apply('card', cleanCards);
+  apply('line', cleanLines);
+  apply('reply', cleanReplies);
+  if (!skipSave) save(true);
   return officialContent();
 }
 
@@ -1794,8 +2061,12 @@ function setDeckReview(id, reviewStatus, reviewedBy) {
   deck.reviewStatus = reviewStatus;
   deck.reviewedAt = Date.now();
   deck.reviewedBy = reviewedBy || null;
-  if (reviewStatus === 'rejected') deck.status = 'withdrawn';
-  if (reviewStatus === 'approved' && deck.status === 'withdrawn') deck.status = 'published';
+  if (reviewStatus === 'rejected') { deck.status = 'withdrawn'; deck.withdrawnByReview = true; }
+  // 审核通过只恢复「因审核被下架」的；作者主动下架的不自动复活（M28）
+  if (reviewStatus === 'approved' && deck.status === 'withdrawn' && deck.withdrawnByReview) {
+    deck.status = 'published';
+    deck.withdrawnByReview = false;
+  }
   deck.updatedAt = Date.now();
   save();
   return deck;
@@ -1804,6 +2075,7 @@ function withdrawDeck(id) {
   const deck = deckById(id);
   if (!deck) return null;
   deck.status = 'withdrawn';
+  deck.withdrawnByReview = false;
   deck.updatedAt = Date.now();
   save();
   return deck;
@@ -1813,6 +2085,7 @@ function deleteDeck(id) {
   if (i < 0) return false;
   db.decks.splice(i, 1);
   db.userDecks = db.userDecks.filter((r) => r.deckId !== id);
+  for (const r of db.reports) if (r.deckId === id) r.deckId = null;
   save(true);
   return true;
 }
@@ -1839,7 +2112,8 @@ const createIdem = new Map();
 
 module.exports = {
   db, save,
-  defaultAdminConfig, adminConfig, publicConfig, effectiveConfig, officialContent,
+  defaultAdminConfig, adminConfig, publicConfig, publicConfigView, effectiveConfig, officialContent,
+  normalizeAdminConfig, cleanTitles,
   saveAdminConfig, publishConfig, rollbackConfig, setOfficialContent, configView,
   sha256, uid, randomKey, randomCode, randomRecoveryCode, randomDisplayNo, pairKeyOf,
   TITLES, titleForExp, setTitles,
@@ -1853,7 +2127,8 @@ module.exports = {
   updateReport, updateFeedback,
   // decks
   deckById, setDeckReview, withdrawDeck, deleteDeck, pruneEmptyDecks,
-  createGuest, guestByKey, guestByRecovery, guestById, rotateGuestKey, grantGrowth,
+  createGuest, guestByKey, guestByRecovery, guestById, rotateGuestKey, rotateRecoveryCode, grantGrowth,
+  uniqueShareCode,
   defaultProfile, areFriends, isBlockedEitherWay, unreadDmCount, ensureOfficialInUse,
   rooms, issuedCodes, matchPool, createIdem,
   DB_PATH,
